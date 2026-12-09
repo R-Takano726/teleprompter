@@ -3,10 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0a0d14">
+  <meta name="theme-color" content="#0a0d14" id="themeColorMeta">
   <!-- ホーム画面に追加するとSafariのUIなしの全画面で起動できる(リグ運用向け) -->
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="プロンプター">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <title>テレプロンプター</title>
   <style>
     /* ============================================================
@@ -62,6 +66,7 @@
       font-family: inherit;
       -webkit-user-select: none;
       user-select: none;
+      touch-action: manipulation;
     }
 
     /* 絵文字ではなく統一ラインアイコン(インラインSVG)で揃える */
@@ -88,6 +93,8 @@
       justify-content: center;
       height: 100vh;
       padding: 28px 24px;
+      padding-top: calc(28px + env(safe-area-inset-top, 0px));
+      padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
       overflow: auto;
     }
 
@@ -311,6 +318,41 @@
       display: inline-block;
     }
 
+    /* --- Safari全画面ガイド(非スタンドアロンiOS/iPadOS時のみ表示) --- */
+    .pwa-tip {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: rgba(79, 195, 247, 0.08);
+      border: 1px solid rgba(79, 195, 247, 0.24);
+      border-radius: var(--r-md);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-2);
+    }
+
+    .pwa-tip .icon {
+      color: var(--accent);
+    }
+
+    .pwa-tip-close {
+      margin-left: auto;
+      padding: 4px 8px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .pwa-tip-close:hover {
+      color: var(--text);
+      border-color: var(--line);
+    }
+
     /* --- 開始ボタン --- */
     #startBtn {
       align-self: stretch;
@@ -340,16 +382,24 @@
     #prompterScreen {
       display: none;
       flex-direction: column;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
       height: 100vh;
       background: #000;
-      position: relative;
+      overflow: hidden;
     }
 
-    /* テキスト表示エリア(スクロール)＋上下フェードの土台 */
+    /* テキスト表示エリア(スクロール)＋上下フェードの土台。
+       操作バーは上に重ねるため、表示/非表示を切り替えても本文の位置がズレない */
     .stage {
       flex: 1;
       position: relative;
+      width: 100%;
+      height: 100%;
       overflow: hidden;
+      touch-action: manipulation;
     }
 
     #prompterWrapper {
@@ -366,7 +416,7 @@
       display: none;
     }
 
-    /* 上下端をふわっと暗くして視線を中央へ集める(プロンプターらしさ) */
+    /* 上下端を薄くフェード(端の行も読めるよう控えめな幅に留める) */
     .fade-top, .fade-bottom {
       position: absolute;
       left: 0;
@@ -377,21 +427,21 @@
 
     .fade-top {
       top: 0;
-      height: 14%;
-      background: linear-gradient(to bottom, #000 10%, transparent);
+      height: 7%;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent);
     }
 
     .fade-bottom {
       bottom: 0;
-      height: 16%;
-      background: linear-gradient(to top, #000 10%, transparent);
+      height: 8%;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent);
     }
 
-    /* --- 本文タイポグラフィ(撮影で調整済みの値。変更しないこと) --- */
+    /* --- 本文タイポグラフィ(行間をやや詰めて1画面の表示量を確保) --- */
     #prompterContent {
       padding: 30vh 5% 80vh;
       font-size: 32px;
-      line-height: 1.6;
+      line-height: 1.35;
       color: #fff;
       width: 100%;
       word-break: break-word;
@@ -446,12 +496,12 @@
       white-space: nowrap;
     }
 
-    /* --- Markdown見出し・リスト(調整済みの値。変更しないこと) --- */
+    /* --- Markdown見出し・リスト --- */
     #prompterContent .h1 {
       color: #ffeb3b;
       font-weight: bold;
       font-size: 1.2em;
-      margin: 0.2em 0 0.1em;
+      margin: 0.15em 0 0.06em;
       display: block;
     }
 
@@ -459,7 +509,7 @@
       color: #4fc3f7;
       font-weight: bold;
       font-size: 1.1em;
-      margin: 0.15em 0 0.05em;
+      margin: 0.12em 0 0.04em;
       display: block;
     }
 
@@ -467,13 +517,13 @@
       color: #a5d6a7;
       font-weight: bold;
       font-size: 1.0em;
-      margin: 0.1em 0 0.05em;
+      margin: 0.08em 0 0.04em;
       display: block;
     }
 
     #prompterContent .empty-line {
       display: block;
-      height: 0.4em;
+      height: 0.25em;
     }
 
     #prompterContent .li-ul,
@@ -499,19 +549,69 @@
     }
 
     /* ==================== Prompter Controls ==================== */
+    /* オーバーレイ配置＋自動非表示: 再生中は本文を100%表示し、タップでいつでも呼び出せる */
     #prompterControls {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 15;
       background: rgba(11, 14, 22, 0.92);
       border-top: 1px solid var(--line);
       padding: 10px 12px;
+      padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      padding-left: calc(12px + env(safe-area-inset-left, 0px));
+      padding-right: calc(12px + env(safe-area-inset-right, 0px));
       display: flex;
       gap: 7px;
       align-items: center;
       flex-wrap: wrap;
-      flex-shrink: 0;
       -webkit-backdrop-filter: blur(14px);
       backdrop-filter: blur(14px);
       -webkit-user-select: none;
       user-select: none;
+      transition: transform 0.24s ease, opacity 0.24s ease;
+    }
+
+    #prompterScreen.controls-hidden #prompterControls {
+      transform: translateY(100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* バーを隠した直後だけ一度そっと出すヒント(終了後は完全非表示) */
+    #tapHint {
+      position: absolute;
+      left: 50%;
+      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(18, 24, 38, 0.86);
+      border: 1px solid rgba(79, 195, 247, 0.28);
+      color: var(--text-2);
+      font-size: 12px;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 12;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    #tapHint.visible { opacity: 1; }
+    #tapHint.mirror-h { transform: translateX(-50%) scaleX(-1); }
+    #tapHint.mirror-v { transform: translateX(-50%) scaleY(-1); }
+    #tapHint.mirror-h.mirror-v { transform: translateX(-50%) scale(-1, -1); }
+
+    .ctrl-btn.icon-only {
+      padding: 10px;
+    }
+
+    .ctrl-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
     }
 
     .ctrl-btn {
@@ -635,7 +735,7 @@
       position: absolute;
       left: 12px;
       right: 12px;
-      bottom: 12px;
+      bottom: 84px;
       max-height: 55%;
       overflow: auto;
       background: rgba(13, 17, 26, 0.97);
@@ -759,12 +859,16 @@
       .shortcut-hint {
         display: none;
       }
+      #hideControlsBtn {
+        margin-left: auto;
+      }
     }
 
     /* 狭い画面(iPad横など)はバーを詰めて1行に収める */
     @media (max-width: 1040px) {
       #prompterControls { gap: 6px; }
       .ctrl-btn { padding: 8px 11px; font-size: 12px; }
+      .ctrl-btn.icon-only { padding: 8px; }
       #prompterControls .toggle-btn { padding: 8px 11px; font-size: 12px; }
       .ctrl-group { padding: 3px 6px 3px 9px; }
       .ctrl-group .ctrl-btn { padding: 6px 10px; }
@@ -820,6 +924,12 @@
 
       <div id="misreadSummary"></div>
 
+      <div class="pwa-tip" id="pwaTip">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+        <span id="pwaTipText"></span>
+        <button class="pwa-tip-close" id="pwaTipClose" type="button" aria-label="閉じる">閉じる</button>
+      </div>
+
       <button id="startBtn"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M7 4.8v14.4c0 .7.76 1.13 1.36.77l12-7.2a.9.9 0 0 0 0-1.54l-12-7.2A.9.9 0 0 0 7 4.8z"/></svg><span>プロンプター開始</span></button>
     </div>
   </div>
@@ -833,6 +943,7 @@
       <div class="fade-top"></div>
       <div class="fade-bottom"></div>
       <div id="tocPanel"></div>
+      <div id="tapHint">画面タップで操作バーを表示</div>
       <div id="countdownOverlay"><span class="count-num" id="countNum">3</span></div>
     </div>
 
@@ -875,9 +986,13 @@
 
       <button class="toggle-btn" id="voiceBtn" title="喋ったペースに合わせて自動でスクロール"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg><span>音声追従</span></button>
 
+      <button class="ctrl-btn icon-only" id="fullscreenBtn" title="全画面の切り替え (F)" aria-label="全画面の切り替え"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+
       <span class="shortcut-hint">
-        スペース: 一時停止 &nbsp;|&nbsp; ←→ / ↑↓: 移動 &nbsp;|&nbsp; +−: 速度 &nbsp;|&nbsp; ホイール: スクロール
+        スペース: 一時停止 &nbsp;|&nbsp; ←→ / ↑↓: 移動 &nbsp;|&nbsp; +−: 速度 &nbsp;|&nbsp; H: バー表示
       </span>
+
+      <button class="ctrl-btn icon-only" id="hideControlsBtn" title="操作バーを隠す (H / 画面タップ)" aria-label="操作バーを隠す"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
     </div>
   </div>
 
@@ -904,6 +1019,9 @@
     const FONT_MIN = 16, FONT_MAX = 80, FONT_STEP = 4;
     const TOUCH_SCROLL_RATE = 1.5;  // スワイプ移動量の倍率
     const READ_POS_RATIO = 0.4;     // 読み位置を画面の上から40%に置く
+    const CONTROLS_AUTO_HIDE_MS = 3000; // 再生中の操作バー自動非表示までの時間(ms)
+    const TAP_MAX_MOVE = 8;         // タップとみなす最大指移動量(px)
+    const TAP_MAX_MS = 450;         // タップとみなす最大接触時間(ms)
 
     // --- 音声追従(照合) ---
     const VOICE_EASE = 4;           // 追従のなめらかさ(大きいほど速く追従)
@@ -937,6 +1055,7 @@
     // ==================== 2. DOM参照 ====================
     const $ = (id) => document.getElementById(id);
     // 画面
+    const themeColorMeta  = $('themeColorMeta');
     const editScreen      = $('editScreen');
     const prompterScreen  = $('prompterScreen');
     // 編集画面
@@ -951,9 +1070,13 @@
     const cloudSaveBtn  = $('cloudSaveBtn');
     const cloudLoadBtn  = $('cloudLoadBtn');
     const cloudStatus   = $('cloudStatus');
+    const pwaTip        = $('pwaTip');
+    const pwaTipText    = $('pwaTipText');
+    const pwaTipClose   = $('pwaTipClose');
     // プロンプター画面
-    const prompterWrapper = $('prompterWrapper');
-    const prompterContent = $('prompterContent');
+    const prompterWrapper  = $('prompterWrapper');
+    const prompterContent  = $('prompterContent');
+    const prompterControls = $('prompterControls');
     const stopBtn       = $('stopBtn');
     const playBtn       = $('playBtn');
     const rewindBtn     = $('rewindBtn');
@@ -967,8 +1090,11 @@
     const pMirrorHBtn   = $('pMirrorHBtn');
     const pMirrorVBtn   = $('pMirrorVBtn');
     const voiceBtn      = $('voiceBtn');
+    const fullscreenBtn = $('fullscreenBtn');
+    const hideControlsBtn = $('hideControlsBtn');
     const tocBtn        = $('tocBtn');
     const tocPanel      = $('tocPanel');
+    const tapHint       = $('tapHint');
     const countdownOverlay = $('countdownOverlay');
     const countNum      = $('countNum');
     const misreadSummary = $('misreadSummary');
@@ -983,7 +1109,16 @@
     let scrollPos = 0;
     let lastTime = null;
     let rafId = null;
-    let touchStartY = 0;
+    let touchOriginX = 0;
+    let touchOriginY = 0;
+    let touchLastY = 0;
+    let touchMoved = false;
+    let touchStartAt = 0;
+    let lastTouchEndAt = 0;
+    let controlsHidden = false;
+    let controlsHideTimer = null;
+    let tapHintShown = false;
+    let tapHintTimer = null;
 
     // --- 音声追従 ---
     let voiceMode = false;          // 音声追従ON/OFF
@@ -1104,6 +1239,8 @@
     const ICON_X     = SVG_OPEN + '<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>';
     const ICON_MIC   = SVG_OPEN + '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg>';
     const ICON_ALERT = SVG_OPEN + '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    const ICON_FS_IN  = SVG_OPEN + '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
+    const ICON_FS_OUT = SVG_OPEN + '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg>';
 
     // 速度・フォント・反転は「状態を変える→両画面の表示に反映」を1か所に集約。
     // スライダーの進捗を左側の色塗りで見せる(見た目のみ)
@@ -1141,9 +1278,11 @@
       prompterContent.classList.toggle('mirror-h', mirrorH);
       // 上下はビューポート(枠)ごと反転する(コメント: CSS側の #prompterWrapper.mirror-v 参照)
       prompterWrapper.classList.toggle('mirror-v', mirrorV);
-      // カウントダウンの数字もミラーリグ越しに正しく読めるよう追従
+      // カウントダウンやタップヒントもミラーリグ越しに正しく読めるよう追従
       countdownOverlay.classList.toggle('mirror-h', mirrorH);
       countdownOverlay.classList.toggle('mirror-v', mirrorV);
+      tapHint.classList.toggle('mirror-h', mirrorH);
+      tapHint.classList.toggle('mirror-v', mirrorV);
       // 両画面のボタン表示を同期(どちらで切り替えてもズレない)
       pMirrorHBtn.classList.toggle('active', mirrorH);
       pMirrorVBtn.classList.toggle('active', mirrorV);
@@ -1157,11 +1296,115 @@
                         : ICON_PLAY + '<span>再生</span>';
     }
 
-    // iOS Safariの100vhズレ対策: 古いiPadでは 100vh が実際の表示高さより大きく、
-    // 下のコントロールバーが画面外にはみ出す。実ビューポートで高さを固定して防ぐ。
+    // --- 全画面(Safariバー非表示) ---
+    function isStandaloneMode() {
+      return !!(window.navigator.standalone
+        || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches));
+    }
+
+    function isFullscreenSupported() {
+      const el = document.documentElement;
+      return !!(el.requestFullscreen || el.webkitRequestFullscreen);
+    }
+
+    function getFullscreenEl() {
+      return document.fullscreenElement || document.webkitFullscreenElement || null;
+    }
+
+    function enterFullscreen() {
+      if (!isFullscreenSupported() || getFullscreenEl()) return;
+      const el = document.documentElement;
+      const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+      try {
+        const res = fn.call(el);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch (_) {}
+    }
+
+    function exitFullscreen() {
+      if (!getFullscreenEl()) return;
+      const fn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (!fn) return;
+      try {
+        const res = fn.call(document);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch (_) {}
+    }
+
+    function toggleFullscreen() {
+      if (getFullscreenEl()) exitFullscreen();
+      else enterFullscreen();
+    }
+
+    function updateFullscreenBtn() {
+      const active = !!getFullscreenEl();
+      fullscreenBtn.classList.toggle('active', active);
+      fullscreenBtn.innerHTML = active ? ICON_FS_OUT : ICON_FS_IN;
+      fullscreenBtn.title = active ? '全画面を解除 (F)' : '全画面表示 (F)';
+      fullscreenBtn.setAttribute('aria-label', active ? '全画面を解除' : '全画面表示');
+    }
+
+    // --- 操作バーの表示/非表示(オーバーレイ自動隠し) ---
+    function clearControlsHideTimer() {
+      if (controlsHideTimer) { clearTimeout(controlsHideTimer); controlsHideTimer = null; }
+    }
+
+    function scheduleControlsHide(ms) {
+      clearControlsHideTimer();
+      controlsHideTimer = setTimeout(() => {
+        controlsHideTimer = null;
+        if (isPlaying && !isTocOpen() && !countdownTimer) hideControls();
+      }, ms);
+    }
+
+    function hideTapHint() {
+      if (tapHintTimer) { clearTimeout(tapHintTimer); tapHintTimer = null; }
+      tapHint.classList.remove('visible');
+    }
+
+    function showTapHintOnce() {
+      if (tapHintShown) return;
+      tapHintShown = true;
+      hideTapHint();
+      tapHint.classList.add('visible');
+      tapHintTimer = setTimeout(() => {
+        tapHintTimer = null;
+        tapHint.classList.remove('visible');
+      }, 1800);
+    }
+
+    function showControls(autoHide) {
+      clearControlsHideTimer();
+      controlsHidden = false;
+      prompterScreen.classList.remove('controls-hidden');
+      hideTapHint();
+      if (autoHide && isPlaying && !isTocOpen() && !countdownTimer) {
+        scheduleControlsHide(CONTROLS_AUTO_HIDE_MS);
+      }
+    }
+
+    function hideControls() {
+      clearControlsHideTimer();
+      hideToc();
+      controlsHidden = true;
+      prompterScreen.classList.add('controls-hidden');
+      showTapHintOnce();
+    }
+
+    function toggleControls() {
+      if (controlsHidden) showControls(true);
+      else hideControls();
+    }
+
+    // iOS Safariの100vhズレ対策: Safariのバー開閉や全画面切替に応じて実ビューポート高さへ追従。
     function syncPrompterHeight() {
       if (prompterScreen.style.display === 'flex') {
-        prompterScreen.style.height = window.innerHeight + 'px';
+        const h = (window.visualViewport && window.visualViewport.height)
+          ? Math.round(window.visualViewport.height)
+          : window.innerHeight;
+        prompterScreen.style.height = h + 'px';
+        if (isTocOpen()) positionTocPanel();
       }
     }
 
@@ -1206,6 +1449,7 @@
               scrollPos = maxScroll;
               isPlaying = false;
               updatePlayBtn();
+              showControls(false); // 末尾到達時は操作バーを出して終了/戻るしやすく
             }
           }
 
@@ -1260,11 +1504,17 @@
       updatePlayBtn();
       if (!rafId) startAnimation();
       syncVoiceRecognition();
+      // 再生開始したら操作バーを隠して本文を全画面表示する
+      if (!isTocOpen()) {
+        if (voiceMode) scheduleControlsHide(1500);
+        else hideControls();
+      }
     }
 
     // 再生開始の入口(カウントダウンを挟むか判断)
     function requestPlay() {
       if (voiceMode) { startPlaybackNow(); return; }
+      showControls(false); // カウントダウン中は中止・音声追従切替ができるよう表示
       startCountdown(startPlaybackNow);
     }
 
@@ -1272,6 +1522,7 @@
       if (countdownTimer) { // カウントダウン中に押したら中止(停止のまま)
         cancelCountdown();
         updatePlayBtn();
+        showControls(false);
         return;
       }
       if (isPlaying) {
@@ -1279,6 +1530,7 @@
         updatePlayBtn();
         if (readingEl) readingEl.classList.remove('diverged'); // 停止中はオレンジを消す
         syncVoiceRecognition(); // 一時停止で認識も止める
+        showControls(false); // 一時停止中は操作バーを表示したままにする
       } else {
         requestPlay();
       }
@@ -1310,11 +1562,30 @@
       anchorVoiceToScroll(); // 音声追従の基準もここに合わせる
     }
 
-    function toggleToc() {
-      tocPanel.style.display = (tocPanel.style.display === 'block') ? 'none' : 'block';
+    function isTocOpen() { return tocPanel.style.display === 'block'; }
+
+    function positionTocPanel() {
+      const h = prompterControls.offsetHeight || 64;
+      tocPanel.style.bottom = (h + 12) + 'px';
     }
 
-    function hideToc() { tocPanel.style.display = 'none'; }
+    function toggleToc() {
+      if (isTocOpen()) {
+        hideToc();
+      } else {
+        showControls(false);
+        positionTocPanel();
+        tocPanel.style.display = 'block';
+      }
+    }
+
+    function hideToc() {
+      const wasOpen = isTocOpen();
+      tocPanel.style.display = 'none';
+      if (wasOpen && isPlaying && !controlsHidden && !countdownTimer) {
+        scheduleControlsHide(CONTROLS_AUTO_HIDE_MS);
+      }
+    }
 
     // ==================== 読み間違いサマリー ====================
     // 終了時、赤マーク(読み間違い/読み飛ばし)が残っていれば編集画面に一覧表示。
@@ -1369,6 +1640,9 @@
         return;
       }
 
+      // ユーザー操作の同期ハンドラ内で全画面化を要求(対応Safari/ブラウザで上下バーを消す)
+      enterFullscreen();
+
       buildPrompter(text);
       buildToc();
       hideToc();
@@ -1376,24 +1650,37 @@
       prompterContent.style.fontSize = fontSize + 'px';
       applyMirror();
 
+      document.body.style.background = '#000';
+      if (themeColorMeta) themeColorMeta.setAttribute('content', '#000000');
+
+      tapHintShown = false;
+      hideTapHint();
       editScreen.style.display = 'none';
       prompterScreen.style.display = 'flex';
+      showControls(false);
       syncPrompterHeight();
 
       scrollPos = 0;
       prompterWrapper.scrollTop = 0;
 
       updatePlayBtn();
+      updateFullscreenBtn();
       requestPlay(); // rAFループは startPlaybackNow が起動する(カウントダウン中は回さない)
     }
 
     function stopPrompter() {
       cancelCountdown();
+      clearControlsHideTimer();
+      hideTapHint();
       hideToc();
       if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       isPlaying = false;
       showMisreadSummary(); // 赤マークが残っていれば編集画面に一覧を出す
       stopVoice();
+      exitFullscreen();
+      showControls(false);
+      document.body.style.background = '';
+      if (themeColorMeta) themeColorMeta.setAttribute('content', '#0a0d14');
       editScreen.style.display = 'flex';
       prompterScreen.style.display = 'none';
     }
@@ -1632,6 +1919,7 @@
       if (!isPlaying) { isPlaying = true; updatePlayBtn(); if (!rafId) startAnimation(); }
       syncVoiceRecognition();
       updateVoiceBtn();
+      if (!controlsHidden && !isTocOpen()) scheduleControlsHide(2500);
     }
 
     function stopVoice() {
@@ -1709,23 +1997,69 @@
     pMirrorVBtn.addEventListener('click', () => setMirror(mirrorH, !mirrorV));
     voiceBtn.addEventListener('click', () => { if (voiceMode) stopVoice(); else startVoice(); });
     tocBtn.addEventListener('click', toggleToc);
+    fullscreenBtn.addEventListener('click', toggleFullscreen);
+    hideControlsBtn.addEventListener('click', hideControls);
 
-    // --- ホイール・スワイプ ---
+    // 操作バーを触っている間は自動非表示タイマーを延長する
+    function bumpControlsAutoHide() {
+      if (isPlaying && !controlsHidden && !isTocOpen() && !countdownTimer) {
+        scheduleControlsHide(CONTROLS_AUTO_HIDE_MS);
+      }
+    }
+    prompterControls.addEventListener('touchstart', bumpControlsAutoHide, { passive: true });
+    prompterControls.addEventListener('mousedown', bumpControlsAutoHide);
+    prompterControls.addEventListener('click', bumpControlsAutoHide);
+
+    // --- ホイール・スワイプ・画面タップ(バー表示切替) ---
+    function handleStageTap() {
+      if (isTocOpen()) { hideToc(); return; }
+      toggleControls();
+    }
+
     prompterWrapper.addEventListener('wheel', (e) => {
       e.preventDefault();
       manualScrollBy(e.deltaY);
     }, { passive: false });
 
     prompterWrapper.addEventListener('touchstart', (e) => {
-      touchStartY = e.touches[0].clientY;
+      if (e.touches.length !== 1) { touchMoved = true; return; }
+      const t = e.touches[0];
+      touchOriginX = t.clientX;
+      touchOriginY = t.clientY;
+      touchLastY = t.clientY;
+      touchMoved = false;
+      touchStartAt = Date.now();
     }, { passive: true });
 
     prompterWrapper.addEventListener('touchmove', (e) => {
+      if (e.touches.length !== 1) { touchMoved = true; return; }
       e.preventDefault();
-      const y = e.touches[0].clientY;
-      manualScrollBy((touchStartY - y) * TOUCH_SCROLL_RATE);
-      touchStartY = y;
+      const t = e.touches[0];
+      if (!touchMoved && (Math.abs(t.clientY - touchOriginY) > TAP_MAX_MOVE || Math.abs(t.clientX - touchOriginX) > TAP_MAX_MOVE)) {
+        touchMoved = true;
+      }
+      if (touchMoved) {
+        manualScrollBy((touchLastY - t.clientY) * TOUCH_SCROLL_RATE);
+      }
+      touchLastY = t.clientY;
     }, { passive: false });
+
+    prompterWrapper.addEventListener('touchcancel', () => {
+      touchMoved = true;
+    });
+
+    prompterWrapper.addEventListener('touchend', (e) => {
+      if (e.changedTouches.length === 1 && !touchMoved && (Date.now() - touchStartAt) <= TAP_MAX_MS) {
+        lastTouchEndAt = Date.now();
+        handleStageTap();
+      }
+    });
+
+    prompterWrapper.addEventListener('click', () => {
+      if (Date.now() - lastTouchEndAt < 500) return; // タッチ直後の合成clickを無視
+      if (window.getSelection && window.getSelection().toString()) return;
+      handleStageTap();
+    });
 
     // --- キーボード(プロンプター表示中のみ) ---
     document.addEventListener('keydown', (e) => {
@@ -1753,12 +2087,41 @@
         case '_':
           setSpeed(speed - 1);
           break;
+        case 'h':
+        case 'H':
+          e.preventDefault();
+          toggleControls();
+          break;
+        case 'f':
+        case 'F':
+          if (isFullscreenSupported()) {
+            e.preventDefault();
+            toggleFullscreen();
+          }
+          break;
+        case 'Escape':
+          if (isTocOpen()) hideToc();
+          break;
       }
     });
 
-    // --- ウィンドウ ---
+    // --- ウィンドウ・全画面 ---
     window.addEventListener('resize', syncPrompterHeight);
     window.addEventListener('orientationchange', () => setTimeout(syncPrompterHeight, 200));
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncPrompterHeight);
+    }
+    const onFullscreenChange = () => {
+      updateFullscreenBtn();
+      syncPrompterHeight();
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+
+    pwaTipClose.addEventListener('click', () => {
+      pwaTip.style.display = 'none';
+      try { localStorage.setItem('tp_pwa_tip_dismissed', '1'); } catch (_) {}
+    });
 
     // --- クラウド同期 ---
     cloudSaveBtn.addEventListener('click', () => saveToCloud(true));
@@ -1774,6 +2137,24 @@
     // --- 初期化 ---
     setSpeed(speed);       // 両画面の表示値をそろえる
     setFontSize(fontSize);
+    if (!isFullscreenSupported() || isStandaloneMode()) {
+      fullscreenBtn.style.display = 'none';
+    } else {
+      updateFullscreenBtn();
+    }
+    // iOS/iPadOSのSafari通常タブで開いている場合のみ、上下バーを消す手順を1回案内
+    (function initPwaTip() {
+      const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (!isIOS || isStandaloneMode()) return;
+      let dismissed = false;
+      try { dismissed = localStorage.getItem('tp_pwa_tip_dismissed') === '1'; } catch (_) {}
+      if (dismissed) return;
+      pwaTipText.textContent = isFullscreenSupported()
+        ? '開始時に自動で全画面になります。Safariの共有ボタン →「ホーム画面に追加」から開くと上下バーなしでさらに広く表示できます。'
+        : 'Safariの上下バーを完全に消すには、共有ボタン →「ホーム画面に追加」から開いてください（Safariのままならアドレスバーの「ぁあ」→「ツールバーを非表示」）。';
+      pwaTip.style.display = 'flex';
+    })();
     if (!SR) {
       voiceBtn.disabled = true;
       voiceBtn.style.opacity = '0.4';
