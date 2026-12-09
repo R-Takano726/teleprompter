@@ -76,7 +76,7 @@
       flex-shrink: 0;
     }
 
-    .cloud-btn, .ctrl-btn, .toggle-btn, #startBtn {
+    .cloud-btn, .ctrl-btn, .toggle-btn, #startBtn, #startVoiceBtn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -209,7 +209,7 @@
     /* --- 設定パネル --- */
     .settings-row {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
       gap: 14px;
     }
 
@@ -354,8 +354,14 @@
     }
 
     /* --- 開始ボタン --- */
+    .start-row {
+      display: flex;
+      gap: 10px;
+      align-items: stretch;
+    }
+
     #startBtn {
-      align-self: stretch;
+      flex: 1;
       padding: 15px;
       background: var(--accent);
       color: #04121c;
@@ -376,6 +382,29 @@
     #startBtn:active {
       transform: translateY(1px);
       filter: brightness(0.96);
+    }
+
+    #startVoiceBtn {
+      padding: 15px 20px;
+      background: var(--panel-2);
+      color: var(--accent);
+      border: 1px solid rgba(79, 195, 247, 0.45);
+      border-radius: var(--r-md);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      letter-spacing: 1px;
+      white-space: nowrap;
+      transition: background-color 0.15s, border-color 0.15s, transform 0.06s;
+    }
+
+    #startVoiceBtn:hover {
+      background: var(--panel-3);
+      border-color: var(--accent);
+    }
+
+    #startVoiceBtn:active {
+      transform: translateY(1px);
     }
 
     /* ==================== Prompter Screen ==================== */
@@ -603,6 +632,57 @@
     #tapHint.mirror-h { transform: translateX(-50%) scaleX(-1); }
     #tapHint.mirror-v { transform: translateX(-50%) scaleY(-1); }
     #tapHint.mirror-h.mirror-v { transform: translateX(-50%) scale(-1, -1); }
+
+    /* 音声追従ON時のみ上端に小さく表示する認識ステータスHUD(聞き取れているか即確認できる) */
+    #voiceHud {
+      position: absolute;
+      top: calc(10px + env(safe-area-inset-top, 0px));
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 8px;
+      max-width: 82%;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: rgba(14, 19, 30, 0.78);
+      border: 1px solid rgba(79, 195, 247, 0.22);
+      color: rgba(234, 238, 246, 0.82);
+      font-size: 12px;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      z-index: 12;
+    }
+
+    #voiceHud.active { display: inline-flex; }
+    #voiceHud.mirror-h { transform: translateX(-50%) scaleX(-1); }
+    #voiceHud.mirror-v { transform: translateX(-50%) scaleY(-1); }
+    #voiceHud.mirror-h.mirror-v { transform: translateX(-50%) scale(-1, -1); }
+
+    .vh-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--accent);
+    }
+
+    .vh-dot.hearing {
+      background: #66bb6a;
+      animation: micPulse 1.1s ease-in-out infinite;
+    }
+
+    .vh-dot.reconnecting {
+      background: #ffb74d;
+    }
+
+    #voiceHudText {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
 
     .ctrl-btn.icon-only {
       padding: 10px;
@@ -907,6 +987,10 @@
           <input type="range" id="fontRange" min="16" max="80" value="64">
         </div>
         <div class="setting-group">
+          <label><span>テキスト横幅</span><span><span class="val" id="widthVal">80</span> %</span></label>
+          <input type="range" id="widthRange" min="44" max="92" step="4" value="80">
+        </div>
+        <div class="setting-group">
           <label><span>表示の反転</span></label>
           <div class="mirror-row">
             <button class="toggle-btn active" id="mirrorHBtn">左右</button>
@@ -930,7 +1014,10 @@
         <button class="pwa-tip-close" id="pwaTipClose" type="button" aria-label="閉じる">閉じる</button>
       </div>
 
-      <button id="startBtn"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M7 4.8v14.4c0 .7.76 1.13 1.36.77l12-7.2a.9.9 0 0 0 0-1.54l-12-7.2A.9.9 0 0 0 7 4.8z"/></svg><span>プロンプター開始</span></button>
+      <div class="start-row">
+        <button id="startBtn"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M7 4.8v14.4c0 .7.76 1.13 1.36.77l12-7.2a.9.9 0 0 0 0-1.54l-12-7.2A.9.9 0 0 0 7 4.8z"/></svg><span>プロンプター開始</span></button>
+        <button id="startVoiceBtn" title="音声追従をONにしてすぐ開始"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="21"/></svg><span>音声追従で開始</span></button>
+      </div>
     </div>
   </div>
 
@@ -942,6 +1029,7 @@
       </div>
       <div class="fade-top"></div>
       <div class="fade-bottom"></div>
+      <div id="voiceHud"><span class="vh-dot" id="voiceHudDot"></span><span id="voiceHudText">マイク待機中…</span></div>
       <div id="tocPanel"></div>
       <div id="tapHint">画面タップで操作バーを表示</div>
       <div id="countdownOverlay"><span class="count-num" id="countNum">3</span></div>
@@ -972,6 +1060,13 @@
         <button class="ctrl-btn" id="fontDownBtn"><span class="glyph-s">あ</span></button>
         <span class="ctrl-val" id="fontDisplay">64</span>
         <button class="ctrl-btn" id="fontUpBtn"><span class="glyph-l">あ</span></button>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-group-label">横幅</span>
+        <button class="ctrl-btn" id="widthDownBtn" title="横幅を狭くする(左右余白を広く)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+        <span class="ctrl-val" id="widthDisplay">80%</span>
+        <button class="ctrl-btn" id="widthUpBtn" title="横幅を広くする(左右余白を狭く)"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
       </div>
 
       <div class="separator"></div>
@@ -1017,24 +1112,23 @@
     const SPEED_MIN = 0.6, SPEED_MAX = 8.0, SPEED_STEP = 0.2;
     const SPEED_PX_FACTOR = 15;     // speed 0.6-8.0 (0.2刻み) → 9-120 px/sec (2.0=30, 2.4=36, 3.0=45)
     const FONT_MIN = 16, FONT_MAX = 80, FONT_STEP = 4;
+    const TEXT_WIDTH_MIN = 44, TEXT_WIDTH_MAX = 92, TEXT_WIDTH_STEP = 4;
     const TOUCH_SCROLL_RATE = 1.5;  // スワイプ移動量の倍率
     const READ_POS_RATIO = 0.4;     // 読み位置を画面の上から40%に置く
     const CONTROLS_AUTO_HIDE_MS = 3000; // 再生中の操作バー自動非表示までの時間(ms)
     const TAP_MAX_MOVE = 8;         // タップとみなす最大指移動量(px)
     const TAP_MAX_MS = 450;         // タップとみなす最大接触時間(ms)
+    const PREFS_KEY = 'tp_prefs_v1';
 
-    // --- 音声追従(照合) ---
-    const VOICE_EASE = 4;           // 追従のなめらかさ(大きいほど速く追従)
-    const VOICE_THROTTLE_MS = 150;  // 認識結果の処理間引き(旧iPad負荷対策)
-    const MANUAL_IGNORE_MS = 500;   // 手動補正直後は音声で戻さない時間
-    const SEARCH_BEHIND = 40;       // 言い直し・小さな戻りを許容する後方探索幅
-    const SEARCH_AHEAD = 400;       // 飛びすぎ防止の前方探索幅
-    const MAX_MATCH_LEN = 16;       // 照合に使う認識末尾の最大文字数
-    const MIN_MATCH_LEN = 4;        // 一致に必要な最低文字数(小さいほど食いつき良い。誤反応とトレードオフ)
-    const BACK_PENALTY = 4;         // 後退一致のコスト倍率(前進を優先しつつ言い直しは許す)
-    const MAX_NEAR_JUMP = 24;       // これ以上の前方ジャンプ(本文文字数)は高確信(長い一致)時のみ許可
-    const CONFIDENT_LEN = 10;       // 大きく進むのを許可する一致長(文字)
-    const RESTART_DELAY_MS = 300;   // 認識が勝手に止まった後の再開待ち(再起動ループ防止)
+    // --- 音声追従(日本語ファジー照合 + iOS Safari安定化) ---
+    const VOICE_EASE = 5.5;         // 追従のなめらかさ(大きいほど速く追従)
+    const VOICE_THROTTLE_MS = 90;   // 暫定認識の間引き(isFinalは即処理)
+    const MANUAL_IGNORE_MS = 450;   // 手動スクロール直後は音声で引き戻さない時間
+    const VOICE_WIN_BEHIND = 35;    // 言い直し・戻りを許容する後方探索幅(正規化文字)
+    const VOICE_WIN_AHEAD = 180;    // 前方探索幅(見出し/文飛ばし対応)
+    const VOICE_QUERY_MAX = 28;     // 照合に使う直近発話の最大文字数
+    const VOICE_WATCHDOG_MS = 18000; // iOS Safari無応答時の自動再起動しきい値
+    const RESTART_DELAY_MS = 200;   // 認識が勝手に止まった後の基本再開待ち
 
     // --- 迷子・読み間違い表示 ---
     const DIVERGE_STUCK_MS = 2000;  // 喋っているのにこの時間進まなければ「迷子」(行をオレンジ)
@@ -1062,11 +1156,14 @@
     const scriptInput   = $('scriptInput');
     const speedRange    = $('speedRange');
     const fontRange     = $('fontRange');
+    const widthRange    = $('widthRange');
     const speedVal      = $('speedVal');
     const fontVal       = $('fontVal');
+    const widthVal      = $('widthVal');
     const mirrorHBtn    = $('mirrorHBtn');
     const mirrorVBtn    = $('mirrorVBtn');
     const startBtn      = $('startBtn');
+    const startVoiceBtn = $('startVoiceBtn');
     const cloudSaveBtn  = $('cloudSaveBtn');
     const cloudLoadBtn  = $('cloudLoadBtn');
     const cloudStatus   = $('cloudStatus');
@@ -1085,8 +1182,11 @@
     const speedUpBtn    = $('speedUpBtn');
     const fontDownBtn   = $('fontDownBtn');
     const fontUpBtn     = $('fontUpBtn');
+    const widthDownBtn  = $('widthDownBtn');
+    const widthUpBtn    = $('widthUpBtn');
     const speedDisplay  = $('speedDisplay');
     const fontDisplay   = $('fontDisplay');
+    const widthDisplay  = $('widthDisplay');
     const pMirrorHBtn   = $('pMirrorHBtn');
     const pMirrorVBtn   = $('pMirrorVBtn');
     const voiceBtn      = $('voiceBtn');
@@ -1095,6 +1195,9 @@
     const tocBtn        = $('tocBtn');
     const tocPanel      = $('tocPanel');
     const tapHint       = $('tapHint');
+    const voiceHud      = $('voiceHud');
+    const voiceHudDot   = $('voiceHudDot');
+    const voiceHudText  = $('voiceHudText');
     const countdownOverlay = $('countdownOverlay');
     const countNum      = $('countNum');
     const misreadSummary = $('misreadSummary');
@@ -1104,6 +1207,7 @@
     let isPlaying = false;
     let speed = 2.4;
     let fontSize = 64;
+    let textWidth = 80;
     let mirrorH = true;
     let mirrorV = false;
     let scrollPos = 0;
@@ -1124,7 +1228,8 @@
     let voiceMode = false;          // 音声追従ON/OFF
     let voiceWantOn = false;        // 自動再開の意図フラグ
     let voiceTarget = null;         // 追従先スクロール位置(px)。nullなら停止
-    let voiceNorm = '';             // 台本を正規化した連結文字列
+    let voiceNorm = '';             // 台本を基底正規化した連結文字列
+    let voiceProj = { str: '', map: [] }; // 日本語表記ゆれ吸収後の照合文字列とnorm位置マップ
     let voiceLineRanges = [];       // [{start, end, el}] norm内の各行範囲→DOM
     let voiceIndex = 0;             // 現在読んでいるnorm内位置
     let voiceChars = [];            // [{span, normPos, head}] 1文字ずつのspanとnorm位置(カラオケ用)
@@ -1135,12 +1240,21 @@
     let recognitionRunning = false;
     let recognitionStarting = false; // start()〜onstart の間
     let restartTimer = null;        // onend後の再開タイマー
+    let voiceWatchdogTimer = null;  // iOS Safariの無応答ハング監視
+    let voiceThrottleTimer = null;  // 暫定結果の遅延実行(取りこぼし防止)
+    let pendingVoiceAlts = null;    // スロットル待機中の最新候補
+    let voiceCarryTail = '';        // 再接続を跨いで保持する直前の確定発話末尾
+    let lastSessionTranscript = ''; // 現在の認識セッションの直近発話
+    let voiceConsecErrors = 0;      // 連続エラー回数(再接続バックオフ用)
+    let lastVoiceActivityAt = 0;    // 最後にonstart/onresultが来た時刻(ハング検知用)
     let anchorScheduled = false;    // 手動補正のフレーム間引き用
     let lastVoiceProc = 0;          // 認識結果の処理スロットル用
     let lastManualAnchorAt = 0;     // 手動補正直後は音声更新を少し無視する
     let lastResultAt = 0;           // 最後に認識結果が来た時刻(=喋っている)
     let lastAdvanceAt = 0;          // 最後にハイライトが前進した時刻
     let stalledSinceAdvance = false; // 前進前にマッチ停止があったか(読み間違い検知用)
+    let voiceHudClearTimer = null;  // 発話停止後にHUDを待機表示へ戻すタイマー
+    let prefsReady = false;         // 初期化中の保存を抑制
 
     // --- クラウド同期 ---
     let cloudSaveTimer = null;
@@ -1149,10 +1263,15 @@
     let countdownTimer = null;
 
     // ==================== 4. 台本レンダラ ====================
-    // 台本をDOM化しつつ、音声追従用インデックス(voiceNorm / voiceLineRanges / voiceChars)も構築する。
+    // 台本をDOM化しつつ、音声追従用インデックス(voiceNorm / voiceProj / voiceLineRanges / voiceChars)も構築する。
     // 各文字を <span class="ch"> にして、カラオケ式に読んだ所だけ色付けできるようにしている。
-    // 各行は block(.line)。上下反転は .ch(文字)ごとに scaleY(-1) するため、折り返し行も含め並び順は保たれる。
-    function isWordChar(ch) { return /[\p{L}\p{N}]/u.test(ch); }
+    // NFKC + 小文字化 + カタカナ→ひらがな統一 + 記号・長音除去を1文字単位でも文字列単位でも共通化。
+    function normalizeBase(s) {
+      return (s || '').normalize('NFKC').toLowerCase()
+        .replace(/[\u30A1-\u30F6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+        .replace(/[^\p{L}\p{N}]/gu, '')
+        .replace(/ー/g, '');
+    }
 
     // 1行分のテキストを1文字ずつ span 化して div に追加し、voiceNorm / voiceChars を更新。
     // 連続する英数字は .word(nowrap) でまとめ、英単語が途中改行されないようにする。
@@ -1173,8 +1292,9 @@
         if (bold) span.style.fontWeight = 'bold';
         span.textContent = ch;
         (run || div).appendChild(span);
-        if (isWordChar(ch)) {
-          voiceNorm += ch.toLowerCase(); // normalizeText と同じ正規化
+        const normChunk = normalizeBase(ch);
+        for (let k = 0; k < normChunk.length; k++) {
+          voiceNorm += normChunk[k];
           // 本文(見出し以外)の累積文字数。見出しスキップを前進ペナルティから除外するのに使う。
           voiceBodyPrefix.push(voiceBodyPrefix[voiceBodyPrefix.length - 1] + (isHeading ? 0 : 1));
         }
@@ -1185,6 +1305,7 @@
     function buildPrompter(text) {
       prompterContent.innerHTML = '';
       voiceNorm = '';
+      voiceProj = { str: '', map: [] };
       voiceLineRanges = [];
       voiceChars = [];
       voiceBodyPrefix = [0];
@@ -1229,6 +1350,9 @@
         voiceLineRanges.push({ start, end: voiceNorm.length, el: div });
         prompterContent.appendChild(div);
       });
+
+      // 日本語の漢字/ひらがな/漢数字ゆれを吸収した照合用インデックスを1回だけ構築
+      voiceProj = projectForMatch(voiceNorm);
     }
 
     // ==================== 5. 表示ヘルパー ====================
@@ -1251,6 +1375,26 @@
         + p + '%, var(--line) ' + p + '%, var(--line) 100%)';
     }
 
+    function savePrefs() {
+      if (!prefsReady) return;
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify({ speed, fontSize, textWidth, mirrorH, mirrorV }));
+      } catch (_) {}
+    }
+
+    function loadPrefs() {
+      try {
+        const raw = localStorage.getItem(PREFS_KEY);
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (typeof p.speed === 'number' && !isNaN(p.speed)) speed = p.speed;
+        if (typeof p.fontSize === 'number' && !isNaN(p.fontSize)) fontSize = p.fontSize;
+        if (typeof p.textWidth === 'number' && !isNaN(p.textWidth)) textWidth = p.textWidth;
+        if (typeof p.mirrorH === 'boolean') mirrorH = p.mirrorH;
+        if (typeof p.mirrorV === 'boolean') mirrorV = p.mirrorV;
+      } catch (_) {}
+    }
+
     function setSpeed(n) {
       const clamped = Math.max(SPEED_MIN, Math.min(SPEED_MAX, n));
       speed = Math.round(clamped * 10) / 10;
@@ -1259,6 +1403,7 @@
       speedDisplay.textContent = label;
       speedRange.value = label;
       paintRange(speedRange);
+      savePrefs();
     }
 
     function setFontSize(px) {
@@ -1268,23 +1413,41 @@
       fontRange.value = fontSize;
       paintRange(fontRange);
       prompterContent.style.fontSize = fontSize + 'px';
+      savePrefs();
+    }
+
+    function setTextWidth(pct) {
+      const clamped = Math.max(TEXT_WIDTH_MIN, Math.min(TEXT_WIDTH_MAX, pct));
+      textWidth = Math.round(clamped / TEXT_WIDTH_STEP) * TEXT_WIDTH_STEP;
+      widthVal.textContent = textWidth;
+      widthDisplay.textContent = textWidth + '%';
+      widthRange.value = textWidth;
+      paintRange(widthRange);
+      const sidePad = ((100 - textWidth) / 2) + '%';
+      prompterContent.style.paddingLeft = sidePad;
+      prompterContent.style.paddingRight = sidePad;
+      if (voiceMode && voiceIndex > 0) voiceIndexToTarget();
+      savePrefs();
     }
 
     function setMirror(h, v) {
       mirrorH = h;
       mirrorV = v;
       applyMirror();
+      savePrefs();
     }
 
     function applyMirror() {
       prompterContent.classList.toggle('mirror-h', mirrorH);
       // 上下はビューポート(枠)ごと反転する(コメント: CSS側の #prompterWrapper.mirror-v 参照)
       prompterWrapper.classList.toggle('mirror-v', mirrorV);
-      // カウントダウンやタップヒントもミラーリグ越しに正しく読めるよう追従
+      // カウントダウンやヒント・音声HUDもミラーリグ越しに正しく読めるよう追従
       countdownOverlay.classList.toggle('mirror-h', mirrorH);
       countdownOverlay.classList.toggle('mirror-v', mirrorV);
       tapHint.classList.toggle('mirror-h', mirrorH);
       tapHint.classList.toggle('mirror-v', mirrorV);
+      voiceHud.classList.toggle('mirror-h', mirrorH);
+      voiceHud.classList.toggle('mirror-v', mirrorV);
       // 両画面のボタン表示を同期(どちらで切り替えてもズレない)
       pMirrorHBtn.classList.toggle('active', mirrorH);
       pMirrorVBtn.classList.toggle('active', mirrorV);
@@ -1633,7 +1796,7 @@
     }
 
     // ==================== 画面遷移 ====================
-    function startPrompter() {
+    function startPrompter(withVoice) {
       const text = scriptInput.value.trim();
       if (!text) {
         scriptInput.focus();
@@ -1650,6 +1813,9 @@
       hideToc();
       misreadSummary.style.display = 'none';
       prompterContent.style.fontSize = fontSize + 'px';
+      const sidePad = ((100 - textWidth) / 2) + '%';
+      prompterContent.style.paddingLeft = sidePad;
+      prompterContent.style.paddingRight = sidePad;
       applyMirror();
 
       document.body.style.background = '#000';
@@ -1667,7 +1833,11 @@
 
       updatePlayBtn();
       updateFullscreenBtn();
-      requestPlay(); // rAFループは startPlaybackNow が起動する(カウントダウン中は回さない)
+      if (withVoice && SR) {
+        startVoice(); // 同じユーザージェスチャー内でマイク認識を開始(iOS Safari対策)
+      } else {
+        requestPlay(); // rAFループは startPlaybackNow が起動する(カウントダウン中は回さない)
+      }
     }
 
     function stopPrompter() {
@@ -1687,12 +1857,96 @@
       prompterScreen.style.display = 'none';
     }
 
-    // ==================== 7. 音声追従 ====================
+    // ==================== 7. 音声追従(日本語ファジー照合エンジン) ====================
     function nowMs() { return performance.now ? performance.now() : Date.now(); }
 
-    // 句読点・空白を落とし、文字/数字のみ小文字化して照合用に正規化
-    function normalizeText(s) {
-      return (s || '').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+    // 日本語の音声認識で頻発する「漢字⇔ひらがな」「漢数字⇔算用数字」「同音異義語」の揺れを吸収する辞書
+    const FOLD_RULES = [
+      ['例えば', 'たとえば'],
+      ['ひとつ', '1つ'], ['ふたつ', '2つ'], ['みっつ', '3つ'], ['よっつ', '4つ'], ['いつつ', '5つ'],
+      ['むっつ', '6つ'], ['ななつ', '7つ'], ['やっつ', '8つ'], ['ここのつ', '9つ'],
+      ['ひとり', '1人'], ['ふたり', '2人'],
+      ['出来る', 'できる'], ['出来な', 'できな'], ['出来ま', 'できま'], ['出来て', 'できて'], ['出来た', 'できた'], ['出来れ', 'できれ'],
+      ['下さい', 'ください'], ['下さる', 'くださる'],
+      ['頂く', 'いただく'], ['頂き', 'いただき'], ['頂い', 'いただい'], ['頂け', 'いただけ'],
+      ['致し', 'いたし'], ['御座い', 'ござい'],
+      ['様々', 'さまざま'], ['何故', 'なぜ'], ['沢山', 'たくさん'], ['殆ど', 'ほとんど'],
+      ['凄く', 'すごく'], ['凄い', 'すごい'], ['更に', 'さらに'], ['既に', 'すでに'],
+      ['直ぐ', 'すぐ'], ['丁度', 'ちょうど'], ['暫く', 'しばらく'], ['全く', 'まったく'],
+      ['所謂', 'いわゆる'], ['敢えて', 'あえて'], ['因みに', 'ちなみに'], ['尚且つ', 'なおかつ'],
+      ['言う', 'いう'], ['言っ', 'いっ'], ['言い', 'いい'], ['言わ', 'いわ'], ['言え', 'いえ'],
+      ['分かる', 'わかる'], ['分かり', 'わかり'], ['分かっ', 'わかっ'], ['分から', 'わから'], ['分かれ', 'わかれ'],
+      ['思う', 'おもう'], ['思っ', 'おもっ'], ['思い', 'おもい'], ['思わ', 'おもわ'], ['思え', 'おもえ'],
+      ['持つ', 'もつ'], ['持っ', 'もっ'], ['持ち', 'もち'], ['持た', 'もた'],
+      ['行う', 'おこなう'], ['行い', 'おこない'], ['行っ', 'いっ'],
+      ['良い', 'いい'], ['良く', 'よく'], ['良かっ', 'よかっ'],
+      ['無い', 'ない'], ['無く', 'なく'], ['無かっ', 'なかっ'],
+      ['有る', 'ある'], ['有り', 'あり'], ['有っ', 'あっ'],
+      ['居る', 'いる'], ['居て', 'いて'], ['居た', 'いた'],
+      ['見る', 'みる'], ['見て', 'みて'], ['見た', 'みた'], ['見な', 'みな'],
+      ['来る', 'くる'], ['来て', 'きて'], ['来た', 'きた'],
+      ['早く', 'はやく'], ['速く', 'はやく'], ['早い', 'はやい'], ['速い', 'はやい'],
+      ['聞く', 'きく'], ['効く', 'きく'], ['聴く', 'きく'], ['聞い', 'きい'], ['効い', 'きい'],
+      ['治る', 'なおる'], ['直る', 'なおる'], ['治す', 'なおす'], ['直す', 'なおす'],
+      ['合う', 'あう'], ['会う', 'あう'], ['合っ', 'あっ'], ['会っ', 'あっ'],
+      ['上げる', 'あげる'], ['挙げる', 'あげる'], ['上げ', 'あげ'], ['挙げ', 'あげ'],
+      ['下げる', 'さげる'], ['下げ', 'さげ'],
+      ['付く', 'つく'], ['着く', 'つく'], ['就く', 'つく'], ['付い', 'つい'], ['着い', 'つい'],
+      ['撮る', 'とる'], ['取る', 'とる'], ['摂る', 'とる'], ['採る', 'とる'], ['取っ', 'とっ'], ['摂っ', 'とっ'],
+      ['作る', 'つくる'], ['創る', 'つくる'], ['造る', 'つくる'], ['作っ', 'つくっ'],
+      ['一つ', '1つ'], ['二つ', '2つ'], ['三つ', '3つ'], ['四つ', '4つ'], ['五つ', '5つ'],
+      ['六つ', '6つ'], ['七つ', '7つ'], ['八つ', '8つ'], ['九つ', '9つ'],
+    ];
+    const KANJI_NUM = { '〇':'0','一':'1','二':'2','三':'3','四':'4','五':'5','六':'6','七':'7','八':'8','九':'9' };
+    const STANDALONE_KANJI = { '事':'こと', '物':'もの', '為':'ため', '時':'とき', '所':'ところ', '方':'ほう', '訳':'わけ', '程':'ほど', '様':'よう' };
+    const isKanjiChar = (c) => /[\u4E00-\u9FFF]/.test(c);
+    const isHiraChar  = (c) => /[\u3041-\u3096]/.test(c);
+
+    // 基底正規化文字列 → 表記ゆれ吸収後の照合文字列と、元のvoiceNorm位置への逆引きマップを生成
+    function projectForMatch(norm) {
+      let str = '';
+      const map = [];
+      let i = 0;
+      while (i < norm.length) {
+        let matched = false;
+        for (let r = 0; r < FOLD_RULES.length; r++) {
+          const from = FOLD_RULES[r][0], to = FOLD_RULES[r][1];
+          if (norm.startsWith(from, i)) {
+            for (let k = 0; k < to.length; k++) {
+              str += to[k];
+              map.push(Math.min(norm.length, i + Math.max(1, Math.round(((k + 1) / to.length) * from.length))));
+            }
+            i += from.length;
+            matched = true;
+            break;
+          }
+        }
+        if (matched) continue;
+        const ch = norm[i];
+        if (STANDALONE_KANJI[ch] && !isKanjiChar(norm[i - 1] || '') && !isKanjiChar(norm[i + 1] || '')) {
+          const to = STANDALONE_KANJI[ch];
+          for (let k = 0; k < to.length; k++) { str += to[k]; map.push(i + 1); }
+          i++; continue;
+        }
+        if (KANJI_NUM[ch] && !isKanjiChar(norm[i - 1] || '')) {
+          str += KANJI_NUM[ch]; map.push(i + 1); i++; continue;
+        }
+        str += ch; map.push(i + 1); i++;
+      }
+      return { str, map };
+    }
+
+    // 再利用するDP作業配列(旧iPadでのGC負荷ゼロ)
+    let dpCap = 0;
+    let dpPrevScore = null, dpCurrScore = null;
+    let dpPrevMatch = null, dpCurrMatch = null;
+    let dpPrevStart = null, dpCurrStart = null;
+    function ensureDpBuffers(n) {
+      if (dpCap >= n) return;
+      dpCap = n + 32;
+      dpPrevScore = new Int16Array(dpCap); dpCurrScore = new Int16Array(dpCap);
+      dpPrevMatch = new Int16Array(dpCap); dpCurrMatch = new Int16Array(dpCap);
+      dpPrevStart = new Int16Array(dpCap); dpCurrStart = new Int16Array(dpCap);
     }
 
     // norm区間 [a,b) に含まれる「本文(見出し以外)」の文字数。見出しスキップ判定に使う。
@@ -1755,6 +2009,7 @@
 
     // 現在のスクロール位置(画面40%)に対応する norm 位置を返す
     function readingNormIndex() {
+      if (scrollPos <= 4) return 0; // 先頭表示時は1行目の最初から開始(30vh余白での1行目飛ばし防止)
       const y = scrollPos + prompterWrapper.clientHeight * READ_POS_RATIO;
       for (const r of voiceLineRanges) {
         if (y <= r.el.offsetTop + r.el.offsetHeight) return r.start;
@@ -1783,83 +2038,209 @@
       });
     }
 
-    // 認識テキストの末尾と台本を照合し、追従先スクロール位置を更新
-    function updateVoicePosition(transcript) {
+    // 音声ステータスHUDの更新(聞き取れているか／再接続中かを即座に可視化)
+    function setVoiceHud(state, text) {
+      if (!voiceMode) { voiceHud.classList.remove('active'); return; }
+      voiceHud.classList.add('active');
+      voiceHudDot.className = 'vh-dot' + (state ? ' ' + state : '');
+      voiceHudText.textContent = text;
+    }
+
+    // Smith-Waterman局所アライメントで複数認識候補から最も確信度の高い台本位置を探す。
+    // 同音異義語・漢字⇔ひらがな変換差・助詞落ち・フィラー(えーと)・暫定末尾のブレに強い。
+    function alignVoiceCandidates(alts) {
+      const hayFull = voiceProj.str;
+      const hayMap = voiceProj.map;
+      if (!hayFull.length) return null;
+
+      // 現在カーソル(voiceIndex)に対応するmatch空間インデックスを二分探索で取得
+      let lo = 0, hi = hayMap.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (hayMap[mid] <= voiceIndex) lo = mid + 1;
+        else hi = mid;
+      }
+      const curM = lo;
+      const winStart = Math.max(0, curM - VOICE_WIN_BEHIND);
+      const winEnd = Math.min(hayFull.length, curM + VOICE_WIN_AHEAD);
+      const hay = hayFull.slice(winStart, winEnd);
+      const H = hay.length;
+      if (!H) return null;
+
+      ensureDpBuffers(H + 1);
+      const seenQ = new Set();
+      let best = null;
+
+      for (let a = 0; a < alts.length; a++) {
+        const qFull = projectForMatch(normalizeBase(alts[a])).str;
+        const q = qFull.length > VOICE_QUERY_MAX ? qFull.slice(-VOICE_QUERY_MAX) : qFull;
+        const Q = q.length;
+        if (Q < 3 || seenQ.has(q)) continue;
+        seenQ.add(q);
+
+        dpPrevScore.fill(0, 0, H + 1);
+        dpPrevMatch.fill(0, 0, H + 1);
+        for (let j = 0; j <= H; j++) dpPrevStart[j] = j;
+
+        for (let i = 1; i <= Q; i++) {
+          const qc = q[i - 1];
+          const qk = isKanjiChar(qc), qh = isHiraChar(qc);
+          dpCurrScore[0] = 0; dpCurrMatch[0] = 0; dpCurrStart[0] = 0;
+          const tailSkip = Q - i;
+
+          for (let j = 1; j <= H; j++) {
+            const hc = hay[j - 1];
+            const eq = (qc === hc);
+            // 漢字⇔漢字 / 漢字⇔ひらがなの不一致は日本語ASRで頻発するため軽いペナルティ(-2)に抑える
+            const sub = eq ? 6 : ((qk && isKanjiChar(hc)) || (qk && isHiraChar(hc)) || (qh && isKanjiChar(hc))) ? -2 : -5;
+
+            const sDiag = dpPrevScore[j - 1] + sub;
+            const sUp   = dpPrevScore[j] - 4;
+            const sLeft = dpCurrScore[j - 1] - 4;
+
+            let bestS = 0, bestM = 0, bestSt = j;
+            if (sDiag > bestS) {
+              bestS = sDiag;
+              bestM = dpPrevMatch[j - 1] + (eq ? 1 : 0);
+              bestSt = dpPrevScore[j - 1] > 0 ? dpPrevStart[j - 1] : (j - 1);
+            }
+            if (sUp > bestS) { bestS = sUp; bestM = dpPrevMatch[j]; bestSt = dpPrevStart[j]; }
+            if (sLeft > bestS) { bestS = sLeft; bestM = dpCurrMatch[j - 1]; bestSt = dpCurrStart[j - 1]; }
+
+            dpCurrScore[j] = bestS;
+            dpCurrMatch[j] = bestM;
+            dpCurrStart[j] = bestSt;
+
+            // 末尾付近(ブレ許容4文字以内)の完全一致セルだけを候補として評価
+            if (eq && tailSkip <= 4 && bestM >= 3 && bestS >= 14) {
+              const eff = bestS - tailSkip * 2 - a;
+              const normEnd = hayMap[winStart + j - 1];
+              const mStart = winStart + bestSt;
+              const normStart = mStart > 0 ? hayMap[mStart - 1] : 0;
+              const diff = normEnd - voiceIndex;
+              const bodyGap = normStart > voiceIndex ? bodySkip(voiceIndex, normStart) : 0;
+
+              let eligible = false;
+              if (diff >= 0) {
+                if (bodyGap <= 18) eligible = (bestM >= 3 && eff >= 14);
+                else if (bodyGap <= 45) eligible = (bestM >= 5 && eff >= 24);
+                else eligible = (bestM >= 8 && eff >= 40);
+              } else {
+                eligible = (bestM >= 5 && eff >= 28);
+              }
+
+              if (eligible) {
+                const distPen = diff >= 0
+                  ? Math.min(24, bodyGap * 0.35)
+                  : Math.min(30, (-diff) * 0.6 + 8);
+                const rank = eff - distPen;
+                if (!best || rank > best.rank) {
+                  best = { normStart, normEnd, matches: bestM, eff, rank };
+                }
+              }
+            }
+          }
+          // 行バッファをスワップ(コピー不要)
+          let tmp = dpPrevScore; dpPrevScore = dpCurrScore; dpCurrScore = tmp;
+          tmp = dpPrevMatch; dpPrevMatch = dpCurrMatch; dpCurrMatch = tmp;
+          tmp = dpPrevStart; dpPrevStart = dpCurrStart; dpCurrStart = tmp;
+        }
+      }
+      return best;
+    }
+
+    // 認識候補リストと台本を照合し、追従先スクロール位置を更新
+    function processVoiceCandidates(alts) {
       if (!voiceMode || !isPlaying || !voiceNorm) return;
       const now = nowMs();
-      if (now - lastVoiceProc < VOICE_THROTTLE_MS) return;      // 旧iPadの負荷軽減: 処理を間引く
-      if (now - lastManualAnchorAt < MANUAL_IGNORE_MS) return;  // 手動補正直後は音声で戻さない
+      if (now - lastManualAnchorAt < MANUAL_IGNORE_MS) return; // 手動補正直後は音声で戻さない
       lastVoiceProc = now;
 
-      const spoken = normalizeText(transcript);
-      if (spoken.length < MIN_MATCH_LEN) return; // 短すぎる断片は誤マッチしやすいので無視
-
-      // 現在地の少し手前〜前方だけを探索窓にする(長文台本でも軽い & 言い直しに対応)
-      const hayStart = Math.max(0, voiceIndex - SEARCH_BEHIND);
-      const hay = voiceNorm.slice(hayStart, Math.min(voiceNorm.length, voiceIndex + SEARCH_AHEAD));
-
-      // 末尾を長め→短めに試し、採用候補が取れた長さで確定する(より長い一致=高確信を優先)。
-      // 採用可: 後退(=言い直し) / 近接の前進 / 長い一致(高確信)。
-      // 前方ジャンプの可否は「飛ばした本文の文字数」で判定。見出しの飛ばしは除外されるので、
-      // 見出しを読まずに本文へ進んでもブロックされない(=引き戻されない)。
-      // 読み間違い対策: 短い一致での大きな前方ジャンプは採用しない(誤読/偶然一致は無視して現在地を保つ)。
-      //   例:「具体的には」を先にある「物理的に」と読んでも飛ばない。続けて正しい語を読めば近接一致で再追従。
-      let bestEnd = -1, bestScore = Infinity, bestLen = 0;
-      for (let L = Math.min(MAX_MATCH_LEN, spoken.length); L >= MIN_MATCH_LEN; L--) {
-        const needle = spoken.slice(-L);
-        let from = 0, foundEligible = false;
-        while (true) {
-          const rel = hay.indexOf(needle, from);
-          if (rel === -1) break;
-          const end = hayStart + rel + L;
-          const diff = end - voiceIndex;
-          const matchStartPos = end - L;
-          const bodyGap = matchStartPos > voiceIndex ? bodySkip(voiceIndex, matchStartPos) : 0;
-          const eligible = bodyGap <= MAX_NEAR_JUMP || L >= CONFIDENT_LEN;
-          if (eligible) {
-            const score = diff >= 0 ? diff : (-diff) * BACK_PENALTY; // 後退は割高に
-            if (score < bestScore) { bestScore = score; bestEnd = end; bestLen = L; }
-            foundEligible = true;
-          }
-          from = rel + 1;
-        }
-        if (foundEligible) break;
-      }
-      if (bestEnd === -1) { stalledSinceAdvance = true; return; } // 一致せず停止(誤読語で起きる)
+      const best = alignVoiceCandidates(alts);
+      if (!best) { stalledSinceAdvance = true; return; }
 
       const prevIndex = voiceIndex;
-      voiceIndex = bestEnd;
-      lastAdvanceAt = now; // 台本に一致して進んだ=迷子解除
+      voiceIndex = best.normEnd;
+      lastAdvanceAt = now;
       voiceIndexToTarget();
 
-      // 読み間違い検知: 「誤読語で一旦マッチが止まり、続けて正しい語で先へ飛ぶ」順序のときだけ、
-      // 飛ばされた隙間(=誤読/読み飛ばした語)を赤くマークする。停止なしの前方スキップや
-      // 暫定認識のブレ・ASRの取りこぼしは赤にしない(偽陽性を抑制)。
-      const matchStart = bestEnd - bestLen;
-      const gap = matchStart - prevIndex;
-      // 一致した区間は正しく読めた証拠なので赤を消す(言い直して正しく読み直すと赤が取れる)
-      setMisread(matchStart, bestEnd, false);
-      if (stalledSinceAdvance && gap >= 1 && gap <= MISREAD_MAX) setMisread(prevIndex, matchStart, true);
+      // 読み間違い検知: 一旦マッチが止まった後に先へ一致した隙間だけを赤マーク
+      const gap = best.normStart - prevIndex;
+      setMisread(best.normStart, best.normEnd, false);
+      if (stalledSinceAdvance && gap >= 1 && gap <= MISREAD_MAX) setMisread(prevIndex, best.normStart, true);
       stalledSinceAdvance = false;
+    }
+
+    // 暫定結果は遅延スロットル(取りこぼしなし)、確定結果(isFinal)は即座に処理
+    function queueVoiceUpdate(alts, isFinal) {
+      if (isFinal) {
+        if (voiceThrottleTimer) { clearTimeout(voiceThrottleTimer); voiceThrottleTimer = null; }
+        pendingVoiceAlts = null;
+        processVoiceCandidates(alts);
+        return;
+      }
+      const elapsed = nowMs() - lastVoiceProc;
+      if (elapsed >= VOICE_THROTTLE_MS) {
+        if (voiceThrottleTimer) { clearTimeout(voiceThrottleTimer); voiceThrottleTimer = null; }
+        pendingVoiceAlts = null;
+        processVoiceCandidates(alts);
+      } else {
+        pendingVoiceAlts = alts;
+        if (!voiceThrottleTimer) {
+          voiceThrottleTimer = setTimeout(() => {
+            voiceThrottleTimer = null;
+            const next = pendingVoiceAlts;
+            pendingVoiceAlts = null;
+            if (next) processVoiceCandidates(next);
+          }, VOICE_THROTTLE_MS - elapsed);
+        }
+      }
     }
 
     // ---------- 認識のライフサイクル ----------
     // 認識を動かすべき条件: ユーザーがONにしていて、かつ再生中(=一時停止中は止めて省電力)
     function shouldListen() { return voiceWantOn && isPlaying; }
 
+    function clearVoiceTimers() {
+      if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+      if (voiceWatchdogTimer) { clearInterval(voiceWatchdogTimer); voiceWatchdogTimer = null; }
+      if (voiceThrottleTimer) { clearTimeout(voiceThrottleTimer); voiceThrottleTimer = null; }
+      if (voiceHudClearTimer) { clearTimeout(voiceHudClearTimer); voiceHudClearTimer = null; }
+      pendingVoiceAlts = null;
+    }
+
     // start()重複(InvalidStateError)を防ぐ安全な開始。starting/runningの間は呼ばない。
     function safeStart() {
       if (!recognition || recognitionRunning || recognitionStarting) return;
       recognitionStarting = true;
-      try { recognition.start(); } catch (_) { recognitionStarting = false; }
+      lastVoiceActivityAt = nowMs();
+      try {
+        recognition.start();
+      } catch (_) {
+        recognitionStarting = false;
+        if (shouldListen()) scheduleVoiceRestart(500);
+      }
     }
 
     function scheduleVoiceRestart(delay) {
       if (restartTimer) return; // 二重予約しない(再起動ループ防止)
+      setVoiceHud('reconnecting', '音声認識を再接続中…');
       restartTimer = setTimeout(() => {
         restartTimer = null;
         if (shouldListen()) safeStart();
       }, delay);
+    }
+
+    function startVoiceWatchdog() {
+      if (voiceWatchdogTimer) return;
+      voiceWatchdogTimer = setInterval(() => {
+        if (!shouldListen() || !recognition || !recognitionRunning) return;
+        // iOS Safari等でonendすら来ずに黙るケースを検知して優しく再起動
+        if (nowMs() - lastVoiceActivityAt > VOICE_WATCHDOG_MS) {
+          lastVoiceActivityAt = nowMs();
+          try { recognition.abort(); } catch (_) {}
+        }
+      }, 5000);
     }
 
     function setupRecognition() {
@@ -1867,25 +2248,81 @@
       r.lang = 'ja-JP';
       r.continuous = true;
       r.interimResults = true;
-      r.onstart = () => { recognitionStarting = false; recognitionRunning = true; };
-      r.onresult = (e) => {
-        lastResultAt = nowMs(); // 喋っている証拠(迷子判定用)
-        const last = e.results[e.results.length - 1];
-        if (last) updateVoicePosition(last[0].transcript);
+      r.maxAlternatives = 3; // 同音異義語(質/室、早い/速い等)を第2・第3候補でも拾う
+
+      r.onstart = () => {
+        recognitionStarting = false;
+        recognitionRunning = true;
+        lastVoiceActivityAt = nowMs();
+        lastSessionTranscript = '';
+        if (voiceMode) setVoiceHud('', 'マイク待機中 — そのまま話してください');
       };
+
+      r.onresult = (e) => {
+        const now = nowMs();
+        lastResultAt = now;
+        lastVoiceActivityAt = now;
+        voiceConsecErrors = 0;
+
+        // 直近3セグメント＋再接続前の末尾を連結し、文の区切り直後でも十分な文脈を保つ
+        const len = e.results.length;
+        if (!len) return;
+        let prefix = voiceCarryTail;
+        const fromIdx = Math.max(0, len - 4);
+        for (let k = fromIdx; k < len - 1; k++) {
+          prefix += e.results[k][0].transcript;
+        }
+        if (prefix.length > 36) prefix = prefix.slice(-36);
+
+        const last = e.results[len - 1];
+        const primary = last[0].transcript || '';
+        lastSessionTranscript = (prefix + primary).slice(-36);
+
+        // 複数候補を組み立てて照合へ渡す
+        const alts = [];
+        const altCount = Math.min(3, last.length);
+        for (let k = 0; k < altCount; k++) {
+          if (last[k] && last[k].transcript) alts.push(prefix + last[k].transcript);
+        }
+        if (alts.length) queueVoiceUpdate(alts, !!last.isFinal);
+
+        // ライブHUDに直近の聞き取り内容を表示(聞き取れているか1秒で分かる)
+        const shown = (primary || lastSessionTranscript).trim();
+        if (shown) {
+          const tail = shown.length > 16 ? '…' + shown.slice(-16) : shown;
+          setVoiceHud('hearing', '聞き取り: ' + tail);
+          if (voiceHudClearTimer) clearTimeout(voiceHudClearTimer);
+          voiceHudClearTimer = setTimeout(() => {
+            if (voiceMode && recognitionRunning) setVoiceHud('', 'マイク待機中…');
+          }, 2200);
+        }
+      };
+
       r.onend = () => {
         recognitionStarting = false;
         recognitionRunning = false;
-        // iOS Safari等は勝手に止まるので、ONのままなら少し待って再開(間隔を空けてループ防止)
-        if (shouldListen()) scheduleVoiceRestart(RESTART_DELAY_MS);
+        if (lastSessionTranscript) {
+          voiceCarryTail = lastSessionTranscript.slice(-20);
+        }
+        // iOS Safari等は勝手に止まるので、ONのままならすぐ再開(連続エラー時は少しずつ間隔を広げる)
+        if (shouldListen()) {
+          const delay = voiceConsecErrors === 0 ? RESTART_DELAY_MS
+                      : voiceConsecErrors === 1 ? 600 : 1500;
+          scheduleVoiceRestart(delay);
+        }
       };
+
       r.onerror = (e) => {
         recognitionStarting = false;
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           stopVoice();
           alert('マイクが使えませんでした。設定でマイク許可を確認してください。');
+          return;
         }
-        // no-speech / aborted / network 等は onend → 再開に任せる(間隔あり)
+        if (e.error !== 'no-speech' && e.error !== 'aborted') {
+          voiceConsecErrors = Math.min(voiceConsecErrors + 1, 5);
+        }
+        // no-speech / aborted / network 等は onend → 再開に任せる
       };
       return r;
     }
@@ -1894,10 +2331,12 @@
     function syncVoiceRecognition() {
       if (!recognition) return;
       if (shouldListen()) {
+        startVoiceWatchdog();
         safeStart();
       } else {
-        if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+        clearVoiceTimers();
         if (recognitionRunning || recognitionStarting) { try { recognition.stop(); } catch (_) {} }
+        if (voiceMode) setVoiceHud('', '一時停止中');
       }
     }
 
@@ -1912,24 +2351,36 @@
       cancelCountdown(); // 音声追従は喋るまで動かないのでカウント不要、即開始
       voiceWantOn = true;
       voiceMode = true;
+      voiceCarryTail = '';
+      lastSessionTranscript = '';
+      voiceConsecErrors = 0;
       lastResultAt = 0;       // 開始直後は迷子扱いしない
+      lastManualAnchorAt = 0; // 開始直後から即座に音声を受け付ける
       lastAdvanceAt = nowMs();
       stalledSinceAdvance = false;
-      // 照合インデックスは buildPrompter(描画時)で構築済み。今の表示位置から追従を再開。
-      anchorVoiceToScroll();
+      // 開始位置を同期的に確定(rAF待ちや500ms無視を挟まず即追従)
+      voiceIndex = readingNormIndex();
+      voiceTarget = null;
+      const range = rangeForIndex();
+      if (range) setReadingHighlight(range.el);
+      updateKaraoke();
       // 追従できるよう再生状態にする
       if (!isPlaying) { isPlaying = true; updatePlayBtn(); if (!rafId) startAnimation(); }
+      setVoiceHud('', 'マイク起動中…');
       syncVoiceRecognition();
       updateVoiceBtn();
-      if (!controlsHidden && !isTocOpen()) scheduleControlsHide(2500);
+      if (!controlsHidden && !isTocOpen()) scheduleControlsHide(2200);
     }
 
     function stopVoice() {
       voiceWantOn = false;
       voiceMode = false;
       voiceTarget = null;
+      voiceCarryTail = '';
+      lastSessionTranscript = '';
       setReadingHighlight(null); // ハイライト解除
-      if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+      voiceHud.classList.remove('active');
+      clearVoiceTimers();
       if (recognition && (recognitionRunning || recognitionStarting)) { try { recognition.stop(); } catch (_) {} }
       updateVoiceBtn();
     }
@@ -1982,9 +2433,11 @@
     // --- 編集画面 ---
     speedRange.addEventListener('input', () => setSpeed(parseFloat(speedRange.value)));
     fontRange.addEventListener('input', () => setFontSize(parseInt(fontRange.value)));
+    widthRange.addEventListener('input', () => setTextWidth(parseInt(widthRange.value)));
     mirrorHBtn.addEventListener('click', () => setMirror(!mirrorH, mirrorV));
     mirrorVBtn.addEventListener('click', () => setMirror(mirrorH, !mirrorV));
-    startBtn.addEventListener('click', startPrompter);
+    startBtn.addEventListener('click', () => startPrompter(false));
+    startVoiceBtn.addEventListener('click', () => startPrompter(true));
 
     // --- プロンプター操作バー ---
     stopBtn.addEventListener('click', stopPrompter);
@@ -1995,6 +2448,8 @@
     speedUpBtn.addEventListener('click', () => setSpeed(speed + SPEED_STEP));
     fontDownBtn.addEventListener('click', () => setFontSize(fontSize - FONT_STEP));
     fontUpBtn.addEventListener('click', () => setFontSize(fontSize + FONT_STEP));
+    widthDownBtn.addEventListener('click', () => setTextWidth(textWidth - TEXT_WIDTH_STEP));
+    widthUpBtn.addEventListener('click', () => setTextWidth(textWidth + TEXT_WIDTH_STEP));
     pMirrorHBtn.addEventListener('click', () => setMirror(!mirrorH, mirrorV));
     pMirrorVBtn.addEventListener('click', () => setMirror(mirrorH, !mirrorV));
     voiceBtn.addEventListener('click', () => { if (voiceMode) stopVoice(); else startVoice(); });
@@ -2119,6 +2574,11 @@
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && shouldListen() && !recognitionRunning && !recognitionStarting) {
+        scheduleVoiceRestart(250);
+      }
+    });
 
     pwaTipClose.addEventListener('click', () => {
       pwaTip.style.display = 'none';
@@ -2137,8 +2597,12 @@
     });
 
     // --- 初期化 ---
+    loadPrefs();           // 前回の速度・文字サイズ・横幅・反転を復元
     setSpeed(speed);       // 両画面の表示値をそろえる
     setFontSize(fontSize);
+    setTextWidth(textWidth);
+    applyMirror();
+    prefsReady = true;
     if (!isFullscreenSupported() || isStandaloneMode()) {
       fullscreenBtn.style.display = 'none';
     } else {
@@ -2158,6 +2622,7 @@
       pwaTip.style.display = 'flex';
     })();
     if (!SR) {
+      startVoiceBtn.style.display = 'none';
       voiceBtn.disabled = true;
       voiceBtn.style.opacity = '0.4';
       voiceBtn.style.cursor = 'not-allowed';
