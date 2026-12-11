@@ -496,6 +496,7 @@
     /* --- ハイライト(機能色: 凡例と一致。値は変更しないこと) --- */
     /* 音声追従中: いま喋っている行をうっすら帯ハイライト(現在地の目印) */
     #prompterContent .line {
+      position: relative;
       transition: background-color 0.25s ease;
     }
 
@@ -1123,7 +1124,6 @@
     // --- 音声追従(日本語ファジー照合 + iOS Safari安定化) ---
     const VOICE_EASE = 5.5;         // 追従のなめらかさ(大きいほど速く追従)
     const VOICE_THROTTLE_MS = 90;   // 暫定認識の間引き(isFinalは即処理)
-    const MANUAL_IGNORE_MS = 450;   // 手動スクロール直後は音声で引き戻さない時間
     const VOICE_WIN_BEHIND = 35;    // 言い直し・戻りを許容する後方探索幅(正規化文字)
     const VOICE_WIN_AHEAD = 180;    // 前方探索幅(見出し/文飛ばし対応)
     const VOICE_QUERY_MAX = 28;     // 照合に使う直近発話の最大文字数
@@ -1249,7 +1249,7 @@
     let lastVoiceActivityAt = 0;    // 最後にonstart/onresultが来た時刻(ハング検知用)
     let anchorScheduled = false;    // 手動補正のフレーム間引き用
     let lastVoiceProc = 0;          // 認識結果の処理スロットル用
-    let lastManualAnchorAt = 0;     // 手動補正直後は音声更新を少し無視する
+    let awaitingAnchorSpeech = false; // 手動移動後の最初の一致は読み位置の近くに限定
     let lastResultAt = 0;           // 最後に認識結果が来た時刻(=喋っている)
     let lastAdvanceAt = 0;          // 最後にハイライトが前進した時刻
     let stalledSinceAdvance = false; // 前進前にマッチ停止があったか(読み間違い検知用)
@@ -1273,11 +1273,28 @@
         .replace(/ー/g, '');
     }
 
+    // 台本に書かれた改行を保ち、長い行だけを発話の切れ目で分ける。
+    function speechLines(content) {
+      const parts = [];
+      let start = 0;
+      const pauses = /[。！？!?]+[」』）】”’]*|[、，]|(?:けれども|けれど|ですが|ますが|ですので|ますので|なので|というのは|については)(?=[ぁ-んァ-ヶ一-龠])/gu;
+      for (const match of content.matchAll(pauses)) {
+        const end = match.index + match[0].length;
+        const sentenceEnd = /^[。！？!?]/u.test(match[0]);
+        if (!sentenceEnd && (end - start < 10 || content.length - end < 6)) continue;
+        if (/[^*\s]/u.test(content.slice(end)) && !/^[、。，！？!?」』）】]/u.test(content.slice(end))) {
+          parts.push(content.slice(start, end));
+          start = end;
+        }
+      }
+      parts.push(content.slice(start));
+      return parts;
+    }
+
     // 1行分のテキストを1文字ずつ span 化して div に追加し、voiceNorm / voiceChars を更新。
     // 連続する英数字は .word(nowrap) でまとめ、英単語が途中改行されないようにする。
     // isHeading: 見出し行か(見出しは「飛ばしてOK」扱いにするため、本文文字数の前計算から除外)。
-    function appendChars(div, content, isHeading) {
-      let bold = false;
+    function appendChars(div, content, isHeading, bold) {
       let run = null; // 英数字をまとめる nowrap ラッパ
       for (let i = 0; i < content.length; i++) {
         if (content[i] === '*' && content[i + 1] === '*') { bold = !bold; i++; continue; } // **太字**
@@ -1300,6 +1317,7 @@
         }
         voiceChars.push({ span, normPos: voiceNorm.length, head: !!isHeading });
       }
+      return bold;
     }
 
     function buildPrompter(text) {
@@ -1345,10 +1363,16 @@
           return; // 空行: 文字・範囲なし
         }
 
-        const start = voiceNorm.length;
-        appendChars(div, content, isHeading);
-        voiceLineRanges.push({ start, end: voiceNorm.length, el: div });
-        prompterContent.appendChild(div);
+        let bold = false;
+        const parts = isHeading ? [content] : speechLines(content);
+        parts.forEach((part, i) => {
+          const line = i === 0 ? div : div.cloneNode(false);
+          const start = voiceNorm.length;
+          const firstChar = voiceChars.length;
+          bold = appendChars(line, part, isHeading, bold);
+          voiceLineRanges.push({ start, end: voiceNorm.length, firstChar, afterChar: voiceChars.length, el: line });
+          prompterContent.appendChild(line);
+        });
       });
 
       // 日本語の漢字/ひらがな/漢数字ゆれを吸収した照合用インデックスを1回だけ構築
@@ -2012,7 +2036,17 @@
       if (scrollPos <= 4) return 0; // 先頭表示時は1行目の最初から開始(30vh余白での1行目飛ばし防止)
       const y = scrollPos + prompterWrapper.clientHeight * READ_POS_RATIO;
       for (const r of voiceLineRanges) {
-        if (y <= r.el.offsetTop + r.el.offsetHeight) return r.start;
+        if (y >= r.el.offsetTop + r.el.offsetHeight) continue;
+        // 折り返しの途中なら、読み位置と同じ表示行の先頭文字を選ぶ。
+        const localY = y - r.el.offsetTop;
+        let lo = r.firstChar, hi = r.afterChar;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          const span = voiceChars[mid].span;
+          if (span.offsetTop + span.offsetHeight < localY) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo > r.firstChar ? voiceChars[Math.min(lo, r.afterChar) - 1].normPos : r.start;
       }
       return voiceNorm.length;
     }
@@ -2022,6 +2056,19 @@
     function anchorVoiceToScroll() {
       if (!voiceMode) return;
       voiceTarget = null; // 即時に無効化(次フレームで旧ターゲットへ引き戻されないよう同期で行う)
+      // 以前の暫定・確定結果は、ペダルを離した後にも配送され得る。
+      // 古い認識器のイベントを切り離し、最後の手動移動の後に新規セッションを開始。
+      clearVoiceTimers();
+      if (recognition) {
+        recognition.onstart = recognition.onresult = recognition.onend = recognition.onerror = null;
+        if (recognitionStarting || recognitionRunning) {
+          try { recognition.abort(); } catch (_) {}
+        }
+      }
+      recognitionStarting = recognitionRunning = false;
+      recognition = null;
+      voiceCarryTail = lastSessionTranscript = '';
+      awaitingAnchorSpeech = true;
       if (anchorScheduled) return;
       anchorScheduled = true;
       requestAnimationFrame(() => {
@@ -2032,7 +2079,11 @@
         const range = rangeForIndex();
         if (range) setReadingHighlight(range.el);
         updateKaraoke();
-        lastManualAnchorAt = nowMs();
+        recognition = setupRecognition();
+        if (shouldListen()) {
+          startVoiceWatchdog();
+          scheduleVoiceRestart(RESTART_DELAY_MS);
+        }
         lastAdvanceAt = nowMs(); // 手動補正直後は迷子扱いしない
         stalledSinceAdvance = false;
       });
@@ -2120,6 +2171,7 @@
               const diff = normEnd - voiceIndex;
               const bodyGap = normStart > voiceIndex ? bodySkip(voiceIndex, normStart) : 0;
 
+              if (awaitingAnchorSpeech && (diff <= 0 || normStart < voiceIndex - 4 || bodyGap > 8)) continue;
               let eligible = false;
               if (diff >= 0) {
                 if (bodyGap <= 18) eligible = (bestM >= 3 && eff >= 14);
@@ -2153,12 +2205,13 @@
     function processVoiceCandidates(alts) {
       if (!voiceMode || !isPlaying || !voiceNorm) return;
       const now = nowMs();
-      if (now - lastManualAnchorAt < MANUAL_IGNORE_MS) return; // 手動補正直後は音声で戻さない
+      if (anchorScheduled) return;
       lastVoiceProc = now;
 
       const best = alignVoiceCandidates(alts);
       if (!best) { stalledSinceAdvance = true; return; }
 
+      awaitingAnchorSpeech = false;
       const prevIndex = voiceIndex;
       voiceIndex = best.normEnd;
       lastAdvanceAt = now;
@@ -2355,7 +2408,7 @@
       lastSessionTranscript = '';
       voiceConsecErrors = 0;
       lastResultAt = 0;       // 開始直後は迷子扱いしない
-      lastManualAnchorAt = 0; // 開始直後から即座に音声を受け付ける
+      awaitingAnchorSpeech = false;
       lastAdvanceAt = nowMs();
       stalledSinceAdvance = false;
       // 開始位置を同期的に確定(rAF待ちや500ms無視を挟まず即追従)
