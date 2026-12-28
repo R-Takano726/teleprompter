@@ -659,6 +659,8 @@
     }
 
     #voiceHud.active { display: inline-flex; }
+    #voiceHud.clickable { pointer-events: auto; cursor: pointer; }
+    #voiceHud.clickable:active { opacity: 0.75; }
     #voiceHud.mirror-h { transform: translateX(-50%) scaleX(-1); }
     #voiceHud.mirror-v { transform: translateX(-50%) scaleY(-1); }
     #voiceHud.mirror-h.mirror-v { transform: translateX(-50%) scale(-1, -1); }
@@ -1127,9 +1129,9 @@
     const VOICE_WIN_BEHIND = 35;    // 言い直し・戻りを許容する後方探索幅(正規化文字)
     const VOICE_WIN_AHEAD = 180;    // 前方探索幅(見出し/文飛ばし対応)
     const VOICE_QUERY_MAX = 28;     // 照合に使う直近発話の最大文字数
-    const VOICE_WATCHDOG_MS = 18000; // iOS Safari無応答時の自動再起動しきい値
-    const VOICE_START_TIMEOUT_MS = 4500; // start()後にonstartが来ないハングの復旧しきい値
-    const RESTART_DELAY_MS = 200;   // 認識が勝手に止まった後の基本再開待ち
+    const VOICE_START_TIMEOUT_MS = 5000; // start()後にonstartもonendも来ないハングの復旧しきい値
+    const VOICE_STOP_TIMEOUT_MS = 2500;  // stop()後にonendが来ない場合の復旧しきい値
+    const RESTART_DELAY_MS = 350;   // 認識が勝手に止まった後の基本再開待ち
     const MANUAL_SETTLE_MS = 250;   // 手動移動直後に遅延配送される直前発話を無視する時間
 
     // --- 迷子・読み間違い表示 ---
@@ -1239,16 +1241,19 @@
     let spokenCount = 0;            // いま色付けしている先頭からの文字数
     let readingEl = null;           // いまハイライト中の行要素
     let recognition = null;
-    let recognitionRunning = false;
-    let recognitionStarting = false; // start()〜onstart の間
+    let recognitionState = 'idle';  // 'idle' | 'starting' | 'running' | 'stopping'
+    let recognitionStateAt = 0;     // 最後にrecognitionStateが変わった時刻
+    let needFreshRecognition = false; // 次回開始時にインスタンスを作り直すフラグ
+    let lastVoiceError = '';        // 直近のエラー種別(HUD表示・バックオフ用)
+    let sessionStartedAt = 0;       // 現セッションがonstartした時刻
     let restartTimer = null;        // onend後の再開タイマー
-    let voiceWatchdogTimer = null;  // iOS Safariの無応答ハング監視
+    let voiceWatchdogTimer = null;  // start()/stop()ハング監視
     let voiceThrottleTimer = null;  // 暫定結果の遅延実行(取りこぼし防止)
     let pendingVoiceAlts = null;    // スロットル待機中の最新候補
     let voiceCarryTail = '';        // 再接続を跨いで保持する直前の確定発話末尾
     let lastSessionTranscript = ''; // 現在の認識セッションの直近発話
     let voiceConsecErrors = 0;      // 連続エラー回数(再接続バックオフ用)
-    let lastVoiceActivityAt = 0;    // 最後にonstart/onresultが来た時刻(ハング検知用)
+    let lastVoiceActivityAt = 0;    // 最後にonstart/onresultが来た時刻
     let anchorScheduled = false;    // 手動補正のフレーム間引き用
     let lastVoiceProc = 0;          // 認識結果の処理スロットル用
     let lastManualAnchorAt = 0;     // 最後に手動移動(ペダル/スワイプ/ジャンプ)した時刻
@@ -2108,8 +2113,16 @@
       const minLen = Math.min(text.length, skipText.length);
       while (common < minLen && text[common] === skipText[common]) common++;
 
-      // 変換だけで長さが伸びていないなら、移動前の遅延確定とみなす
-      if (text.length <= skipText.length + 1) return '';
+      // 変換だけで長さが伸びていない場合: 先頭がある程度一致していれば遅延確定とみなして無視、
+      // まったく別の新発話に置き換わっていればそのまま返す
+      if (text.length <= skipText.length + 1) {
+        if (common >= 2) return '';
+        const headChars = new Set(normSkip.slice(0, 12));
+        let overlap = 0;
+        for (const ch of normText) if (headChars.has(ch)) overlap++;
+        if (normText.length > 0 && overlap / normText.length >= 0.5) return '';
+        return text;
+      }
 
       const cut = Math.max(common, Math.floor(skipText.length * 0.65));
       return text.slice(Math.min(text.length, cut));
@@ -2128,7 +2141,7 @@
       lastManualAnchorAt = nowMs();
       awaitingAnchorSpeech = true;
       markAnchorResultBoundary();
-      if (recognitionRunning) setVoiceHud('', 'マイク待機中 — そのまま話してください');
+      if (recognitionState === 'running') setVoiceHud('', 'マイク待機中 — そのまま話してください');
       if (anchorScheduled) return;
       anchorScheduled = true;
       requestAnimationFrame(() => {
@@ -2147,8 +2160,12 @@
 
     // 音声ステータスHUDの更新(聞き取れているか／再接続中かを即座に可視化)
     function setVoiceHud(state, text) {
-      if (!voiceMode) { voiceHud.classList.remove('active'); return; }
+      if (!voiceMode) {
+        voiceHud.classList.remove('active', 'clickable');
+        return;
+      }
       voiceHud.classList.add('active');
+      voiceHud.classList.toggle('clickable', state === 'reconnecting');
       voiceHudDot.className = 'vh-dot' + (state ? ' ' + state : '');
       voiceHudText.textContent = text;
     }
@@ -2227,7 +2244,7 @@
               const diff = normEnd - voiceIndex;
               const bodyGap = normStart > voiceIndex ? bodySkip(voiceIndex, normStart) : 0;
 
-              if (awaitingAnchorSpeech && (diff <= 0 || normStart < voiceIndex - 12 || bodyGap > 28)) continue;
+              if (awaitingAnchorSpeech && (normEnd < voiceIndex - 20 || normStart < voiceIndex - 32 || bodyGap > 60 || bestM < 4 || eff < 18)) continue;
               let eligible = false;
               if (diff >= 0) {
                 if (bodyGap <= 18) eligible = (bestM >= 3 && eff >= 14);
@@ -2310,6 +2327,11 @@
     // 認識を動かすべき条件: ユーザーがONにしていて、かつ再生中(=一時停止中は止めて省電力)
     function shouldListen() { return voiceWantOn && isPlaying; }
 
+    function setRecognitionState(next) {
+      recognitionState = next;
+      recognitionStateAt = nowMs();
+    }
+
     function clearVoiceTimers() {
       if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
       if (voiceWatchdogTimer) { clearInterval(voiceWatchdogTimer); voiceWatchdogTimer = null; }
@@ -2326,39 +2348,62 @@
       } catch (_) {}
     }
 
-    function resetRecognitionInstance(delay) {
-      const old = recognition;
-      recognition = null;
-      recognitionStarting = false;
-      recognitionRunning = false;
-      detachRecognition(old, true);
-      if (shouldListen()) {
-        recognition = setupRecognition();
-        scheduleVoiceRestart(delay);
-      }
-    }
-
-    // start()重複(InvalidStateError)を防ぐ安全な開始。starting/runningの間は呼ばない。
+    // start()重複やstopping中の衝突を防ぐ安全な開始。
+    // idle のときだけ開始し、stopping 中は onend 完了後の自動再開に任せる。
     function safeStart() {
-      if (!shouldListen() || recognitionRunning || recognitionStarting) return;
+      if (!shouldListen() || recognitionState !== 'idle') return;
+      if (needFreshRecognition && recognition) {
+        const old = recognition;
+        recognition = null;
+        detachRecognition(old, true);
+      }
+      needFreshRecognition = false;
       if (!recognition) recognition = setupRecognition();
-      recognitionStarting = true;
+      setRecognitionState('starting');
       lastVoiceActivityAt = nowMs();
       try {
         recognition.start();
-      } catch (_) {
-        recognitionStarting = false;
-        resetRecognitionInstance(600);
+      } catch (err) {
+        setRecognitionState('idle');
+        lastVoiceError = (err && err.name) ? err.name : 'start-error';
+        voiceConsecErrors = Math.min(voiceConsecErrors + 1, 6);
+        needFreshRecognition = true;
+        if (shouldListen()) scheduleVoiceRestart(Math.min(2500, 500 * voiceConsecErrors));
       }
+    }
+
+    function reconnectingHudText() {
+      if (lastVoiceError && lastVoiceError !== 'no-speech') {
+        return '音声認識を再接続中 (' + lastVoiceError + ') — タップで再起動';
+      }
+      return '音声認識を再接続中…';
     }
 
     function scheduleVoiceRestart(delay) {
       if (restartTimer) return; // 二重予約しない(再起動ループ防止)
-      setVoiceHud('reconnecting', '音声認識を再接続中…');
+      setVoiceHud('reconnecting', reconnectingHudText());
       restartTimer = setTimeout(() => {
         restartTimer = null;
         if (shouldListen()) safeStart();
       }, delay);
+    }
+
+    // 黄色HUDタップ時など、ユーザージェスチャー内から同期的に再起動する(iOS Safari対策)
+    function forceRestartVoiceFromGesture() {
+      if (!voiceMode || !SR) return;
+      if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+      const old = recognition;
+      recognition = null;
+      detachRecognition(old, true);
+      setRecognitionState('idle');
+      needFreshRecognition = false;
+      lastVoiceError = '';
+      voiceConsecErrors = 0;
+      if (!isPlaying) { isPlaying = true; updatePlayBtn(); if (!rafId) startAnimation(); }
+      voiceWantOn = true;
+      setVoiceHud('', 'マイク起動中…');
+      startVoiceWatchdog();
+      safeStart();
     }
 
     function startVoiceWatchdog() {
@@ -2366,25 +2411,32 @@
       voiceWatchdogTimer = setInterval(() => {
         if (!shouldListen()) return;
         const now = nowMs();
-        // start()後にonstartもonendも来ないハングを強制復旧(黄色「再接続中」固定の防止)
-        if (recognitionStarting && now - lastVoiceActivityAt > VOICE_START_TIMEOUT_MS) {
-          lastVoiceActivityAt = now;
-          voiceConsecErrors = Math.min(voiceConsecErrors + 1, 5);
-          resetRecognitionInstance(500);
+        // 1. start()後にonstartもonendも来ない完全ハングだけを復旧
+        if (recognitionState === 'starting' && now - recognitionStateAt > VOICE_START_TIMEOUT_MS) {
+          const old = recognition;
+          recognition = null;
+          detachRecognition(old, true);
+          setRecognitionState('idle');
+          lastVoiceError = 'start-timeout';
+          voiceConsecErrors = Math.min(voiceConsecErrors + 1, 6);
+          scheduleVoiceRestart(900);
           return;
         }
-        // 起動中でも実行中でも再接続待ちでもないのに止まっているデッド状態を復旧
-        if (!recognitionStarting && !recognitionRunning && !restartTimer) {
-          if (!recognition) recognition = setupRecognition();
-          scheduleVoiceRestart(300);
+        // 2. stop()後にonendが来ないまま詰まった場合を復旧
+        if (recognitionState === 'stopping' && now - recognitionStateAt > VOICE_STOP_TIMEOUT_MS) {
+          const old = recognition;
+          recognition = null;
+          detachRecognition(old, true);
+          setRecognitionState('idle');
+          scheduleVoiceRestart(500);
           return;
         }
-        // iOS Safari等でonendすら来ずに黙るケースを検知して優しく再起動
-        if (recognition && recognitionRunning && now - lastVoiceActivityAt > VOICE_WATCHDOG_MS) {
-          lastVoiceActivityAt = now;
-          resetRecognitionInstance(350);
+        // 3. idle のまま再接続タイマーも無いデッド状態を復旧
+        if (recognitionState === 'idle' && !restartTimer) {
+          scheduleVoiceRestart(400);
         }
-      }, 2000);
+        // 注意: recognitionState === 'running' の間は無音でも絶対に切断しない
+      }, 1500);
     }
 
     function setupRecognition() {
@@ -2396,9 +2448,10 @@
 
       r.onstart = () => {
         if (r !== recognition) return;
-        recognitionStarting = false;
-        recognitionRunning = true;
-        lastVoiceActivityAt = nowMs();
+        setRecognitionState('running');
+        sessionStartedAt = nowMs();
+        lastVoiceActivityAt = sessionStartedAt;
+        lastVoiceError = '';
         lastSessionTranscript = '';
         sessionResultLen = 0;
         sessionLastFinal = true;
@@ -2414,6 +2467,7 @@
         lastResultAt = now;
         lastVoiceActivityAt = now;
         voiceConsecErrors = 0;
+        lastVoiceError = '';
 
         const len = e.results.length;
         if (!len) return;
@@ -2476,38 +2530,52 @@
           setVoiceHud('hearing', '聞き取り: ' + tail);
           if (voiceHudClearTimer) clearTimeout(voiceHudClearTimer);
           voiceHudClearTimer = setTimeout(() => {
-            if (voiceMode && recognitionRunning) setVoiceHud('', 'マイク待機中…');
+            if (voiceMode && recognitionState === 'running') setVoiceHud('', 'マイク待機中…');
           }, 2200);
         }
       };
 
       r.onend = () => {
         if (r !== recognition) return;
-        recognitionStarting = false;
-        recognitionRunning = false;
+        const prevState = recognitionState;
+        const ranMs = sessionStartedAt ? (nowMs() - sessionStartedAt) : 0;
+        setRecognitionState('idle');
         if (lastSessionTranscript) {
           voiceCarryTail = lastSessionTranscript.slice(-20);
         }
-        // iOS Safari等は勝手に止まるので、ONのままならすぐ再開(連続エラー時は少しずつ間隔を広げる)
-        if (shouldListen()) {
-          const delay = voiceConsecErrors === 0 ? RESTART_DELAY_MS
-                      : voiceConsecErrors === 1 ? 600 : 1500;
-          scheduleVoiceRestart(delay);
+        if (!shouldListen()) return;
+
+        // 停止要求(OFF→ONの素早い切替など)の完了なら、そのままクリーンに再開
+        if (prevState === 'stopping') {
+          scheduleVoiceRestart(200);
+          return;
         }
+        // onstart直後に即終了するループを検知してバックオフ＆インスタンス再生成
+        if (prevState === 'starting' || (ranMs > 0 && ranMs < 1200 && lastVoiceError !== 'no-speech')) {
+          voiceConsecErrors = Math.min(voiceConsecErrors + 1, 6);
+          if (voiceConsecErrors >= 2) needFreshRecognition = true;
+        } else if (lastVoiceError === '' || lastVoiceError === 'no-speech') {
+          voiceConsecErrors = 0;
+        }
+        const delay = voiceConsecErrors === 0 ? RESTART_DELAY_MS
+                    : voiceConsecErrors === 1 ? 700
+                    : voiceConsecErrors === 2 ? 1400 : 2500;
+        scheduleVoiceRestart(delay);
       };
 
       r.onerror = (e) => {
         if (r !== recognition) return;
-        recognitionStarting = false;
+        lastVoiceError = (e && e.error) ? e.error : 'unknown';
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           stopVoice();
           alert('マイクが使えませんでした。設定でマイク許可を確認してください。');
           return;
         }
-        if (e.error !== 'no-speech' && e.error !== 'aborted') {
-          voiceConsecErrors = Math.min(voiceConsecErrors + 1, 5);
+        if (e.error !== 'no-speech') {
+          voiceConsecErrors = Math.min(voiceConsecErrors + 1, 6);
+          if (voiceConsecErrors >= 2) needFreshRecognition = true;
         }
-        // no-speech / aborted / network 等は onend → 再開に任せる(onendが来なくてもWatchdogが復旧)
+        // 以降の再開は onend（または onend が来なければ Watchdog）に一元化
       };
       return r;
     }
@@ -2517,13 +2585,24 @@
       if (shouldListen()) {
         if (!recognition) recognition = setupRecognition();
         startVoiceWatchdog();
-        if (recognitionRunning && voiceMode) {
+        if (recognitionState === 'running' && voiceMode) {
           setVoiceHud('', 'マイク待機中 — そのまま話してください');
+        } else if (recognitionState === 'idle') {
+          safeStart();
         }
-        safeStart();
+        // 'starting' はそのまま待ち、'stopping' は onend 完了後に自動再開する
       } else {
         clearVoiceTimers();
-        if (recognition && (recognitionRunning || recognitionStarting)) { try { recognition.stop(); } catch (_) {} }
+        if (recognition && (recognitionState === 'running' || recognitionState === 'starting')) {
+          const abort = (recognitionState === 'starting');
+          setRecognitionState('stopping');
+          try {
+            if (abort) recognition.abort();
+            else recognition.stop();
+          } catch (_) {
+            setRecognitionState('idle');
+          }
+        }
         if (voiceMode) setVoiceHud('', '一時停止中');
       }
     }
@@ -2535,6 +2614,7 @@
 
     function startVoice() {
       if (!SR) { alert('この端末/ブラウザは音声認識に対応していません。'); return; }
+      if (voiceConsecErrors >= 2 && recognitionState === 'idle') needFreshRecognition = true;
       if (!recognition) recognition = setupRecognition();
       cancelCountdown(); // 音声追従は喋るまで動かないのでカウント不要、即開始
       voiceWantOn = true;
@@ -2548,6 +2628,7 @@
       anchorSkipText = '';
       lastManualAnchorAt = 0;
       voiceConsecErrors = 0;
+      lastVoiceError = '';
       lastResultAt = 0;       // 開始直後は迷子扱いしない
       awaitingAnchorSpeech = false;
       lastAdvanceAt = nowMs();
@@ -2578,15 +2659,19 @@
       anchorResultIdx = 0;
       anchorSkipText = '';
       setReadingHighlight(null); // ハイライト解除
-      voiceHud.classList.remove('active');
+      voiceHud.classList.remove('active', 'clickable');
       clearVoiceTimers();
-      if (recognition) {
-        const old = recognition;
-        recognition = null;
-        detachRecognition(old, recognitionStarting);
+      // インスタンスを破棄せず onend 完了を待つことで、素早い OFF→ON 切替の衝突を防ぐ
+      if (recognition && (recognitionState === 'running' || recognitionState === 'starting')) {
+        const abort = (recognitionState === 'starting');
+        setRecognitionState('stopping');
+        try {
+          if (abort) recognition.abort();
+          else recognition.stop();
+        } catch (_) {
+          setRecognitionState('idle');
+        }
       }
-      recognitionStarting = false;
-      recognitionRunning = false;
       updateVoiceBtn();
     }
 
@@ -2658,6 +2743,11 @@
     pMirrorHBtn.addEventListener('click', () => setMirror(!mirrorH, mirrorV));
     pMirrorVBtn.addEventListener('click', () => setMirror(mirrorH, !mirrorV));
     voiceBtn.addEventListener('click', () => { if (voiceMode) stopVoice(); else startVoice(); });
+    voiceHud.addEventListener('click', (e) => {
+      if (!voiceHud.classList.contains('clickable')) return;
+      e.stopPropagation();
+      forceRestartVoiceFromGesture();
+    });
     tocBtn.addEventListener('click', toggleToc);
     fullscreenBtn.addEventListener('click', toggleFullscreen);
     hideControlsBtn.addEventListener('click', hideControls);
@@ -2782,10 +2872,8 @@
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && shouldListen()) {
         startVoiceWatchdog();
-        if (!recognitionRunning && !recognitionStarting) {
-          scheduleVoiceRestart(250);
-        } else if (recognitionStarting && nowMs() - lastVoiceActivityAt > VOICE_START_TIMEOUT_MS) {
-          resetRecognitionInstance(350);
+        if (recognitionState === 'idle') {
+          scheduleVoiceRestart(300);
         }
       }
     });
