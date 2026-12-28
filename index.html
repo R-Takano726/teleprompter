@@ -1128,7 +1128,9 @@
     const VOICE_WIN_AHEAD = 180;    // 前方探索幅(見出し/文飛ばし対応)
     const VOICE_QUERY_MAX = 28;     // 照合に使う直近発話の最大文字数
     const VOICE_WATCHDOG_MS = 18000; // iOS Safari無応答時の自動再起動しきい値
+    const VOICE_START_TIMEOUT_MS = 4500; // start()後にonstartが来ないハングの復旧しきい値
     const RESTART_DELAY_MS = 200;   // 認識が勝手に止まった後の基本再開待ち
+    const MANUAL_SETTLE_MS = 250;   // 手動移動直後に遅延配送される直前発話を無視する時間
 
     // --- 迷子・読み間違い表示 ---
     const DIVERGE_STUCK_MS = 2000;  // 喋っているのにこの時間進まなければ「迷子」(行をオレンジ)
@@ -1249,7 +1251,13 @@
     let lastVoiceActivityAt = 0;    // 最後にonstart/onresultが来た時刻(ハング検知用)
     let anchorScheduled = false;    // 手動補正のフレーム間引き用
     let lastVoiceProc = 0;          // 認識結果の処理スロットル用
+    let lastManualAnchorAt = 0;     // 最後に手動移動(ペダル/スワイプ/ジャンプ)した時刻
     let awaitingAnchorSpeech = false; // 手動移動後の最初の一致は読み位置の近くに限定
+    let sessionResultLen = 0;       // 現認識セッションの最新e.results.length
+    let sessionLastFinal = true;    // 現認識セッションの末尾がisFinalか
+    let sessionLastText = '';       // 現認識セッションの末尾transcript
+    let anchorResultIdx = 0;        // 手動移動より前の確定セグメントを無視する境界index
+    let anchorSkipText = '';        // 手動移動時に未確定だった境界セグメントの既読テキスト
     let lastResultAt = 0;           // 最後に認識結果が来た時刻(=喋っている)
     let lastAdvanceAt = 0;          // 最後にハイライトが前進した時刻
     let stalledSinceAdvance = false; // 前進前にマッチ停止があったか(読み間違い検知用)
@@ -2051,24 +2059,76 @@
       return voiceNorm.length;
     }
 
+    function clearPendingVoiceUpdate() {
+      if (voiceThrottleTimer) { clearTimeout(voiceThrottleTimer); voiceThrottleTimer = null; }
+      pendingVoiceAlts = null;
+    }
+
+    function markAnchorResultBoundary() {
+      if (sessionResultLen <= 0) {
+        anchorResultIdx = 0;
+        anchorSkipText = '';
+      } else if (sessionLastFinal) {
+        anchorResultIdx = sessionResultLen;
+        anchorSkipText = '';
+      } else {
+        anchorResultIdx = sessionResultLen - 1;
+        anchorSkipText = sessionLastText;
+      }
+    }
+
+    // 手動移動時点で既に存在した未確定テキスト(skipText)を先頭から削り、
+    // 移動後に新しく発話された部分だけを返す。
+    function stripAnchoredPrefix(text, skipText) {
+      if (!skipText) return text;
+      if (!text || text === skipText) return '';
+      if (text.startsWith(skipText)) return text.slice(skipText.length);
+
+      const normSkip = normalizeBase(skipText);
+      const normText = normalizeBase(text);
+      if (!normSkip) return text;
+      if (normText === normSkip || normSkip.startsWith(normText)) return '';
+
+      // 同一インデックス内でASRが発話を最初からリセットした大幅短縮は新発話として扱う
+      if (skipText.length >= 10 && text.length < Math.floor(skipText.length * 0.4)) return text;
+
+      // 変換ゆれ(ひらがな→漢字等)があっても、skipText末尾2〜4文字が前半に見つかればその後ろを採用
+      const maxSearchEnd = Math.min(text.length, skipText.length + 6);
+      const head = text.slice(0, maxSearchEnd);
+      for (const anchorLen of [4, 3, 2]) {
+        if (skipText.length < anchorLen) continue;
+        const tail = skipText.slice(-anchorLen);
+        const pos = head.lastIndexOf(tail);
+        if (pos >= 0 && pos + anchorLen >= Math.floor(skipText.length * 0.4)) {
+          return text.slice(pos + anchorLen);
+        }
+      }
+
+      let common = 0;
+      const minLen = Math.min(text.length, skipText.length);
+      while (common < minLen && text[common] === skipText[common]) common++;
+
+      // 変換だけで長さが伸びていないなら、移動前の遅延確定とみなす
+      if (text.length <= skipText.length + 1) return '';
+
+      const cut = Math.max(common, Math.floor(skipText.length * 0.65));
+      return text.slice(Math.min(text.length, cut));
+    }
+
     // 手動補正時: 音声の基準を今の表示位置に合わせ、勝手に元へ戻らないようにする。
-    // 手動ドラッグで連続発火するので、1フレーム1回に間引く(古いiPad対策)。
+    // 認識セッション自体は切断・再起動しない(ペダル連打での再接続ハングを防止)。
+    // 代わりに、移動時点までの認識結果を境界マークで無視して新しい発話だけを受け取る。
     function anchorVoiceToScroll() {
       if (!voiceMode) return;
       voiceTarget = null; // 即時に無効化(次フレームで旧ターゲットへ引き戻されないよう同期で行う)
-      // 以前の暫定・確定結果は、ペダルを離した後にも配送され得る。
-      // 古い認識器のイベントを切り離し、最後の手動移動の後に新規セッションを開始。
-      clearVoiceTimers();
-      if (recognition) {
-        recognition.onstart = recognition.onresult = recognition.onend = recognition.onerror = null;
-        if (recognitionStarting || recognitionRunning) {
-          try { recognition.abort(); } catch (_) {}
-        }
-      }
-      recognitionStarting = recognitionRunning = false;
-      recognition = null;
-      voiceCarryTail = lastSessionTranscript = '';
+      clearPendingVoiceUpdate();
+      if (voiceHudClearTimer) { clearTimeout(voiceHudClearTimer); voiceHudClearTimer = null; }
+      voiceCarryTail = '';
+      lastSessionTranscript = '';
+      lastManualAnchorAt = nowMs();
       awaitingAnchorSpeech = true;
+      markAnchorResultBoundary();
+      if (recognitionRunning) setVoiceHud('', 'マイク待機中 — そのまま話してください');
       if (anchorScheduled) return;
       anchorScheduled = true;
       requestAnimationFrame(() => {
@@ -2078,12 +2138,8 @@
         voiceTarget = null; // 次に喋るまで動かさない
         const range = rangeForIndex();
         if (range) setReadingHighlight(range.el);
+        if (readingEl) readingEl.classList.remove('diverged');
         updateKaraoke();
-        recognition = setupRecognition();
-        if (shouldListen()) {
-          startVoiceWatchdog();
-          scheduleVoiceRestart(RESTART_DELAY_MS);
-        }
         lastAdvanceAt = nowMs(); // 手動補正直後は迷子扱いしない
         stalledSinceAdvance = false;
       });
@@ -2171,7 +2227,7 @@
               const diff = normEnd - voiceIndex;
               const bodyGap = normStart > voiceIndex ? bodySkip(voiceIndex, normStart) : 0;
 
-              if (awaitingAnchorSpeech && (diff <= 0 || normStart < voiceIndex - 4 || bodyGap > 8)) continue;
+              if (awaitingAnchorSpeech && (diff <= 0 || normStart < voiceIndex - 12 || bodyGap > 28)) continue;
               let eligible = false;
               if (diff >= 0) {
                 if (bodyGap <= 18) eligible = (bestM >= 3 && eff >= 14);
@@ -2257,21 +2313,42 @@
     function clearVoiceTimers() {
       if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
       if (voiceWatchdogTimer) { clearInterval(voiceWatchdogTimer); voiceWatchdogTimer = null; }
-      if (voiceThrottleTimer) { clearTimeout(voiceThrottleTimer); voiceThrottleTimer = null; }
+      clearPendingVoiceUpdate();
       if (voiceHudClearTimer) { clearTimeout(voiceHudClearTimer); voiceHudClearTimer = null; }
-      pendingVoiceAlts = null;
+    }
+
+    function detachRecognition(r, abort) {
+      if (!r) return;
+      r.onstart = r.onresult = r.onend = r.onerror = null;
+      try {
+        if (abort) r.abort();
+        else r.stop();
+      } catch (_) {}
+    }
+
+    function resetRecognitionInstance(delay) {
+      const old = recognition;
+      recognition = null;
+      recognitionStarting = false;
+      recognitionRunning = false;
+      detachRecognition(old, true);
+      if (shouldListen()) {
+        recognition = setupRecognition();
+        scheduleVoiceRestart(delay);
+      }
     }
 
     // start()重複(InvalidStateError)を防ぐ安全な開始。starting/runningの間は呼ばない。
     function safeStart() {
-      if (!recognition || recognitionRunning || recognitionStarting) return;
+      if (!shouldListen() || recognitionRunning || recognitionStarting) return;
+      if (!recognition) recognition = setupRecognition();
       recognitionStarting = true;
       lastVoiceActivityAt = nowMs();
       try {
         recognition.start();
       } catch (_) {
         recognitionStarting = false;
-        if (shouldListen()) scheduleVoiceRestart(500);
+        resetRecognitionInstance(600);
       }
     }
 
@@ -2287,13 +2364,27 @@
     function startVoiceWatchdog() {
       if (voiceWatchdogTimer) return;
       voiceWatchdogTimer = setInterval(() => {
-        if (!shouldListen() || !recognition || !recognitionRunning) return;
-        // iOS Safari等でonendすら来ずに黙るケースを検知して優しく再起動
-        if (nowMs() - lastVoiceActivityAt > VOICE_WATCHDOG_MS) {
-          lastVoiceActivityAt = nowMs();
-          try { recognition.abort(); } catch (_) {}
+        if (!shouldListen()) return;
+        const now = nowMs();
+        // start()後にonstartもonendも来ないハングを強制復旧(黄色「再接続中」固定の防止)
+        if (recognitionStarting && now - lastVoiceActivityAt > VOICE_START_TIMEOUT_MS) {
+          lastVoiceActivityAt = now;
+          voiceConsecErrors = Math.min(voiceConsecErrors + 1, 5);
+          resetRecognitionInstance(500);
+          return;
         }
-      }, 5000);
+        // 起動中でも実行中でも再接続待ちでもないのに止まっているデッド状態を復旧
+        if (!recognitionStarting && !recognitionRunning && !restartTimer) {
+          if (!recognition) recognition = setupRecognition();
+          scheduleVoiceRestart(300);
+          return;
+        }
+        // iOS Safari等でonendすら来ずに黙るケースを検知して優しく再起動
+        if (recognition && recognitionRunning && now - lastVoiceActivityAt > VOICE_WATCHDOG_MS) {
+          lastVoiceActivityAt = now;
+          resetRecognitionInstance(350);
+        }
+      }, 2000);
     }
 
     function setupRecognition() {
@@ -2304,43 +2395,82 @@
       r.maxAlternatives = 3; // 同音異義語(質/室、早い/速い等)を第2・第3候補でも拾う
 
       r.onstart = () => {
+        if (r !== recognition) return;
         recognitionStarting = false;
         recognitionRunning = true;
         lastVoiceActivityAt = nowMs();
         lastSessionTranscript = '';
+        sessionResultLen = 0;
+        sessionLastFinal = true;
+        sessionLastText = '';
+        anchorResultIdx = 0;
+        anchorSkipText = '';
         if (voiceMode) setVoiceHud('', 'マイク待機中 — そのまま話してください');
       };
 
       r.onresult = (e) => {
+        if (r !== recognition) return;
         const now = nowMs();
         lastResultAt = now;
         lastVoiceActivityAt = now;
         voiceConsecErrors = 0;
 
-        // 直近3セグメント＋再接続前の末尾を連結し、文の区切り直後でも十分な文脈を保つ
         const len = e.results.length;
         if (!len) return;
+        const last = e.results[len - 1];
+        const rawPrimary = (last[0] && last[0].transcript) || '';
+        sessionResultLen = len;
+        sessionLastFinal = !!last.isFinal;
+        sessionLastText = rawPrimary;
+
+        // 手動移動直後のごく短い時間に届いた結果は移動前発話の遅延配送とみなし、境界を進める
+        if (now - lastManualAnchorAt < MANUAL_SETTLE_MS) {
+          markAnchorResultBoundary();
+          return;
+        }
+
+        // 手動移動より前の確定セグメントしかなければ無視
+        if (len <= anchorResultIdx) return;
+
+        // 直近3セグメント＋再接続前の末尾を連結(ただし手動移動より前のセグメントは除外)
         let prefix = voiceCarryTail;
-        const fromIdx = Math.max(0, len - 4);
+        const fromIdx = Math.max(anchorResultIdx, len - 4);
         for (let k = fromIdx; k < len - 1; k++) {
-          prefix += e.results[k][0].transcript;
+          let seg = (e.results[k][0] && e.results[k][0].transcript) || '';
+          if (k === anchorResultIdx && anchorSkipText) {
+            seg = stripAnchoredPrefix(seg, anchorSkipText);
+          }
+          prefix += seg;
         }
         if (prefix.length > 36) prefix = prefix.slice(-36);
 
-        const last = e.results[len - 1];
-        const primary = last[0].transcript || '';
-        lastSessionTranscript = (prefix + primary).slice(-36);
+        const skipForLast = (len - 1 === anchorResultIdx) ? anchorSkipText : '';
+        const primary = skipForLast ? stripAnchoredPrefix(rawPrimary, skipForLast) : rawPrimary;
+        const combined = (prefix + primary).slice(-36);
+        lastSessionTranscript = combined;
 
         // 複数候補を組み立てて照合へ渡す
         const alts = [];
         const altCount = Math.min(3, last.length);
         for (let k = 0; k < altCount; k++) {
-          if (last[k] && last[k].transcript) alts.push(prefix + last[k].transcript);
+          const t = last[k] && last[k].transcript;
+          if (!t) continue;
+          const clean = skipForLast ? stripAnchoredPrefix(t, skipForLast) : t;
+          const full = prefix + clean;
+          if (full) alts.push(full);
         }
+
+        // 境界セグメントが確定したら、次からはその直後を境界にして不要な再計算を省く
+        if (skipForLast && last.isFinal) {
+          if (primary) voiceCarryTail = (voiceCarryTail + primary).slice(-20);
+          anchorResultIdx = len;
+          anchorSkipText = '';
+        }
+
         if (alts.length) queueVoiceUpdate(alts, !!last.isFinal);
 
         // ライブHUDに直近の聞き取り内容を表示(聞き取れているか1秒で分かる)
-        const shown = (primary || lastSessionTranscript).trim();
+        const shown = (primary || combined).trim();
         if (shown) {
           const tail = shown.length > 16 ? '…' + shown.slice(-16) : shown;
           setVoiceHud('hearing', '聞き取り: ' + tail);
@@ -2352,6 +2482,7 @@
       };
 
       r.onend = () => {
+        if (r !== recognition) return;
         recognitionStarting = false;
         recognitionRunning = false;
         if (lastSessionTranscript) {
@@ -2366,6 +2497,7 @@
       };
 
       r.onerror = (e) => {
+        if (r !== recognition) return;
         recognitionStarting = false;
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           stopVoice();
@@ -2375,20 +2507,23 @@
         if (e.error !== 'no-speech' && e.error !== 'aborted') {
           voiceConsecErrors = Math.min(voiceConsecErrors + 1, 5);
         }
-        // no-speech / aborted / network 等は onend → 再開に任せる
+        // no-speech / aborted / network 等は onend → 再開に任せる(onendが来なくてもWatchdogが復旧)
       };
       return r;
     }
 
     // 状態に合わせて認識を開始/停止する一元化ヘルパー
     function syncVoiceRecognition() {
-      if (!recognition) return;
       if (shouldListen()) {
+        if (!recognition) recognition = setupRecognition();
         startVoiceWatchdog();
+        if (recognitionRunning && voiceMode) {
+          setVoiceHud('', 'マイク待機中 — そのまま話してください');
+        }
         safeStart();
       } else {
         clearVoiceTimers();
-        if (recognitionRunning || recognitionStarting) { try { recognition.stop(); } catch (_) {} }
+        if (recognition && (recognitionRunning || recognitionStarting)) { try { recognition.stop(); } catch (_) {} }
         if (voiceMode) setVoiceHud('', '一時停止中');
       }
     }
@@ -2406,6 +2541,12 @@
       voiceMode = true;
       voiceCarryTail = '';
       lastSessionTranscript = '';
+      sessionResultLen = 0;
+      sessionLastFinal = true;
+      sessionLastText = '';
+      anchorResultIdx = 0;
+      anchorSkipText = '';
+      lastManualAnchorAt = 0;
       voiceConsecErrors = 0;
       lastResultAt = 0;       // 開始直後は迷子扱いしない
       awaitingAnchorSpeech = false;
@@ -2431,10 +2572,21 @@
       voiceTarget = null;
       voiceCarryTail = '';
       lastSessionTranscript = '';
+      sessionResultLen = 0;
+      sessionLastFinal = true;
+      sessionLastText = '';
+      anchorResultIdx = 0;
+      anchorSkipText = '';
       setReadingHighlight(null); // ハイライト解除
       voiceHud.classList.remove('active');
       clearVoiceTimers();
-      if (recognition && (recognitionRunning || recognitionStarting)) { try { recognition.stop(); } catch (_) {} }
+      if (recognition) {
+        const old = recognition;
+        recognition = null;
+        detachRecognition(old, recognitionStarting);
+      }
+      recognitionStarting = false;
+      recognitionRunning = false;
       updateVoiceBtn();
     }
 
@@ -2628,8 +2780,13 @@
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && shouldListen() && !recognitionRunning && !recognitionStarting) {
-        scheduleVoiceRestart(250);
+      if (!document.hidden && shouldListen()) {
+        startVoiceWatchdog();
+        if (!recognitionRunning && !recognitionStarting) {
+          scheduleVoiceRestart(250);
+        } else if (recognitionStarting && nowMs() - lastVoiceActivityAt > VOICE_START_TIMEOUT_MS) {
+          resetRecognitionInstance(350);
+        }
       }
     });
 
